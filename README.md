@@ -17,7 +17,7 @@ deep-claw/
 ├── DESIGN_DOC.md      ← plot, milestone roadmap, playtest history, design lessons
 ├── package.json
 ├── src/
-│   ├── index.html     ← the game (current milestone: M1.2)
+│   ├── index.html     ← the game (current milestone: M2+M3)
 │   └── claw-core.js   ← shared physics constants & pure gameplay functions
 ├── tests/
 │   └── validate.js    ← headless physics test suite (runs against claw-core.js)
@@ -36,10 +36,11 @@ npm test
 ```
 
 Tests cover: jaw geometry (arms never cross, contact-stop is reachable for every
-prize size), the full grab→carry→deposit cycle for every plush archetype, and
-Monte Carlo slip odds per carry.
+prize size), the full grab→carry→deposit cycle for every plush archetype,
+Monte Carlo slip odds per carry, and the hidden depth / mutation / ambience
+rules (thresholds, restraint bounds, floor).
 
-## Current state (Milestone 1.2)
+## Current state (Milestones 2 + 3)
 
 Core claw mechanic complete and validated:
 - Articulated two-arm claw driven by Matter.js; jaws stop closing on contact with the prize
@@ -47,4 +48,7 @@ Core claw mechanic complete and validated:
 - Three plush archetypes: bear (~7% slip), bunny (~25%), octopus (~59%)
 - Prize hole in the bin floor; knocked-in prizes count too
 
-See `DESIGN_DOC.md` for the full roadmap (M2: hidden corruption meter → M6: branching endings).
+And the game has started keeping score in a way it doesn't show you.
+Play long enough and look closely at what comes out of the chute.
+
+See `DESIGN_DOC.md` for the full roadmap (M4: more mutation stages + sound → M6: branching endings).

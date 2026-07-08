@@ -1,8 +1,17 @@
 # The Deep Claw — Project Doc
 *(working title — bikeshed later, not now)*
 
-Last updated: 2026-07-08
-Status: **M1.2 complete — core mechanic validated. Next: M2 (hidden corruption meter).**
+Last updated: 2026-07-07
+Status: **M2+M3 complete — hidden depth meter and first mutation are in. Next: playtest the reveal, then M4 (more mutation stages + ambient sound shift).**
+
+### Implementation note (M2 + M3 — the quiet turn)
+Shipped together because M2 alone has nothing to playtest. Design rule for this milestone was **restraint — the moment must be deniable**:
+- **Hidden depth value** (`depth`): +1 per prize in the chute, **+2 for the octopus** (it is of the deep). Never displayed — no HUD field, no message, no sound. It only leaks out through consequences.
+- **Mutation threshold** (`MUTATION_DEPTH = 5`): at depth ≥ 5, every **newly spawned** bear arrives with exactly one small wrongness, rolled at spawn: `'seam'` (the stitch seam runs across the face instead of down the muzzle) or `'eye'` (one button eye is a flat black dot — no glint). Bears already in the bin are untouched, so a player can hold two bears side by side and doubt themselves. Bunny and octopus don't mutate yet (the octopus was born wrong — mismatched eyes since level one).
+- **Ambience** (`ambienceScale`): background surfaces darken 2.5% per depth level, floored at 55% brightness. Imperceptible frame to frame; screenshot depth 0 vs depth 12 and it's ~30% darker — unmistakable.
+- All of it lives in `claw-core.js` as pure functions (`depthGain`, `rollWrongness`, `ambienceScale`, `shadeColor`), so TEST D in `validate.js` locks the contract: nothing mutates below threshold, everything after, single ambience step ≤ 3%, floor holds.
+
+Deliberately **not** done yet (candidates for next, in sequence order): game-feel/juice pass (claw sway, grab sound, screen shake on slip), mobile/touch polish for hand-the-phone playtesting. Both sequenced after we playtest whether the mutation reveal actually lands.
 
 ### Repo restructure (post-M1.2)
 Project moved into a proper git repository (`deep-claw/`). The flagged refactor is done: **`src/claw-core.js`** is now the single source of truth for physics constants and pure gameplay functions, imported by both the game (`src/index.html`) and the test suite (`tests/validate.js`) — constants can no longer drift between them. Old prototypes preserved in `archive/`. Run tests with `npm install && npm test`.
@@ -56,8 +65,8 @@ This is **Milestone 0**. Everything else in the original pitch (corruption meter
 2. **M1 — Real physics + shape-dependent grip** ✅: Matter.js rigid bodies, 3 prize archetypes. *Superseded by M1.1 — random pinch felt unfair.*
    - **M1.1 — Deterministic pinch + transport slip + articulated claw** ✅: aim decides the grab, shape/weight decide whether you keep it; floor hole for deposits. *Superseded by M1.2 — arm geometry bug.*
    - **M1.2 — Fixed jaw geometry + plushies + headless validation** ✅ *current*: arms splay properly, contact-stop closing, bear/bunny/octopus plush art matching physics silhouettes, automated physics test suite (`validate.js`).
-3. **M2 — Corruption meter**: each successful catch increments a hidden "depth" value; nothing visibly reactive yet, just tracked.
-4. **M3 — First mutation**: at a depth threshold, swap a prize archetype's shape/color to an "off" version (e.g. the idol starts looking less like a toy). Prove the reveal *feels* creepy before building more of them.
+3. **M2 — Corruption meter** ✅: each successful catch increments a hidden "depth" value, weighted (octopus ×2); never displayed.
+4. **M3 — First mutation** ✅ *current*: at depth ≥ 5, new bears spawn with one small wrongness (seam across the face, or one flat black eye) and the ambience darkens per depth level. No announcement — the reveal must be deniable. *Next: playtest whether it lands.*
 5. **M4 — Full Act 1 + Act 2 start**: multiple mutation stages, ambient sound shift.
 6. **M5 — NPC / cult presence**: janitor figure, dialogue barks.
 7. **M6 — Branching ending**: feed it / smash it / walk away.
@@ -76,7 +85,7 @@ New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") 
 ## 7. File index
 - `README.md` — repo overview and how to play/test
 - `DESIGN_DOC.md` — this file
-- `src/index.html` — the game (current: M1.2 on shared core)
-- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth)
+- `src/index.html` — the game (current: M2+M3 — hidden depth, first mutation, ambience fade)
+- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth), incl. depth/mutation/ambience rules
 - `tests/validate.js` — headless physics test suite (`npm test`)
 - `archive/` — superseded prototypes (m0, m1, m1.1), kept for reference

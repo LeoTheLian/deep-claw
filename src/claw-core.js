@@ -38,6 +38,13 @@
 
     JAW_HALF_WIDTH: 20, // grab envelope half-width
     SLIP_MASS_FACTOR: 0.8,
+
+    // --- M2/M3: hidden depth + first mutation ---
+    // Depth is never shown to the player. No announcement, no sound sting.
+    DEPTH_WEIGHTS: { bear: 1, bunny: 1, octopus: 2 }, // octopus is "of the deep"
+    MUTATION_DEPTH: 5,       // newly spawned bears arrive wrong at/after this
+    AMBIENCE_STEP: 0.025,    // background darkens 2.5% per depth level...
+    AMBIENCE_FLOOR: 0.55,    // ...but never below this — dim, not black
   };
 
   // Canvas/Matter coords: y is DOWN, positive rotation is CLOCKWISE.
@@ -80,6 +87,36 @@
     return archetypeSlipRate * (1 + mass * CONFIG.SLIP_MASS_FACTOR);
   }
 
+  // Depth gained by landing a prize in the chute. The octopus counts
+  // double — it is of the deep.
+  function depthGain(archetypeKey) {
+    return CONFIG.DEPTH_WEIGHTS[archetypeKey] || 1;
+  }
+
+  // Rolled once at spawn time. Below the threshold: nothing, ever.
+  // At/after it, each NEW bear arrives with exactly one small wrongness —
+  // 'seam' (stitch seam runs across the face) or 'eye' (one button eye is
+  // a flat black dot). Bears already in the bin are untouched, so the
+  // player can look at two bears side by side and doubt themselves.
+  function rollWrongness(archetypeKey, depth, rand) {
+    if (archetypeKey !== 'bear' || depth < CONFIG.MUTATION_DEPTH) return null;
+    return rand() < 0.5 ? 'seam' : 'eye';
+  }
+
+  // Brightness multiplier for the cabinet background at a given depth.
+  // One step is imperceptible frame to frame; screenshot depth 0 vs 12
+  // and it's unmistakable.
+  function ambienceScale(depth) {
+    return Math.max(CONFIG.AMBIENCE_FLOOR, 1 - CONFIG.AMBIENCE_STEP * depth);
+  }
+
+  // Multiply a #rrggbb color's channels by scale (0..1).
+  function shadeColor(hex, scale) {
+    const n = parseInt(hex.slice(1), 16);
+    const ch = (shift) => Math.round(((n >> shift) & 0xff) * scale);
+    return '#' + ((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0');
+  }
+
   // Prize archetypes. Takes Matter's Bodies so this file has no hard
   // dependency on how Matter is loaded (CDN global vs require).
   function makeArchetypes(Bodies) {
@@ -112,5 +149,5 @@
     ];
   }
 
-  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, makeArchetypes, makeStaticWorld };
+  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, makeArchetypes, makeStaticWorld };
 });

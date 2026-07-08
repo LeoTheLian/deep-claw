@@ -90,13 +90,16 @@
 
 <script>
 // ---------------------------------------------------------
-// THE DEEP CLAW — main game (M1.2 refactored onto claw-core.js)
+// THE DEEP CLAW — main game (M2+M3: hidden depth, first mutation)
 // All physics constants + pure gameplay functions come from ClawCore,
 // which is the same module the test suite runs against.
+// M2/M3 rule: nothing announces the change. No HUD field, no message,
+// no sound. If you're reading this to check whether the bears really
+// did look different — yes. They did.
 // ---------------------------------------------------------
 
 const { Engine, World, Bodies, Body, Constraint } = Matter;
-const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, makeArchetypes, makeStaticWorld } = ClawCore;
+const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, makeArchetypes, makeStaticWorld } = ClawCore;
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
@@ -113,6 +116,9 @@ const world = engine.world;
 World.add(world, makeStaticWorld(Bodies));
 
 // --- Prizes ---
+// depth: hidden. Not in the HUD, not in a message, nowhere the player can
+// read it. It only leaks out through what spawns and how dark it gets.
+let depth = 0;
 const ARCHETYPES = makeArchetypes(Bodies);
 let prizes = [];
 function spawnPrize() {
@@ -120,6 +126,7 @@ function spawnPrize() {
   const x = BIN_LEFT + 30 + Math.random() * (HOLE_LEFT - BIN_LEFT - 60);
   const body = archetype.spawn(x, 60);
   body.archetype = archetype;
+  body.wrongness = rollWrongness(archetype.key, depth, Math.random);
   World.add(world, body);
   prizes.push(body);
   return body;
@@ -307,6 +314,7 @@ function update() {
     const p = prizes[i];
     if (p.position.y > H + 30) {
       prizesCaught++;
+      depth += depthGain(p.archetype.key);
       countEl.textContent = prizesCaught;
       if (claw.grabbedBody !== p) showMessage(`${p.archetype.key} in the chute!`, 1200);
       World.remove(world, p);
@@ -331,11 +339,31 @@ function drawBear(b) {
   ctx.beginPath(); ctx.ellipse(0, 5, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#3a2a18';
   ctx.beginPath(); ctx.arc(0, 3, 2.2, 0, Math.PI * 2); ctx.fill();
+
+  // Button eyes with a glint — unless one came back wrong.
   ctx.beginPath(); ctx.arc(-6, -4, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(6, -4, 2, 0, Math.PI * 2); ctx.fill();
+  if (b.wrongness === 'eye') {
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.arc(6, -4, 2.4, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(6, -4, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.beginPath(); ctx.arc(-6.7, -4.7, 0.6, 0, Math.PI * 2); ctx.fill();
+  if (b.wrongness !== 'eye') {
+    ctx.beginPath(); ctx.arc(5.3, -4.7, 0.6, 0, Math.PI * 2); ctx.fill();
+  }
+
   ctx.strokeStyle = 'rgba(58,42,24,0.5)';
   ctx.setLineDash([2, 2]);
-  ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, 14); ctx.stroke();
+  ctx.beginPath();
+  if (b.wrongness === 'seam') {
+    // The stitch seam runs across the face now. It always did, surely.
+    ctx.moveTo(-13, -8); ctx.lineTo(13, -7);
+  } else {
+    ctx.moveTo(0, 8); ctx.lineTo(0, 14);
+  }
+  ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 }
@@ -413,13 +441,18 @@ function drawArm(sx, sy, angle, mirror) {
 function draw() {
   ctx.clearRect(0, 0, W, H);
 
-  ctx.fillStyle = '#12181f';
+  // Ambience: background surfaces dim with depth. ~2.5% per level —
+  // invisible frame to frame, undeniable in a start-vs-now screenshot.
+  const amb = ambienceScale(depth);
+  canvas.style.background = shadeColor('#161d26', amb);
+
+  ctx.fillStyle = shadeColor('#12181f', amb);
   ctx.fillRect(20, 20, W - 40, H - 40);
 
-  ctx.fillStyle = '#3a4453';
+  ctx.fillStyle = shadeColor('#3a4453', amb);
   ctx.fillRect(20, 34, W - 40, 5);
 
-  ctx.fillStyle = '#232c37';
+  ctx.fillStyle = shadeColor('#232c37', amb);
   ctx.fillRect(BIN_LEFT, FLOOR_Y, HOLE_LEFT - BIN_LEFT, 20);
   ctx.fillRect(HOLE_RIGHT, FLOOR_Y, BIN_RIGHT - HOLE_RIGHT, 20);
   ctx.fillStyle = '#080b0f';

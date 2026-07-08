@@ -6,7 +6,7 @@
 
 const Matter = require('matter-js');
 const { Engine, World, Bodies, Constraint } = Matter;
-const { CONFIG, jawGap, grabTarget, slipChancePerFrame, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
+const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
 
 const { W, H, BIN_LEFT, FLOOR_Y, HOLE_CENTER, HOLE_LEFT, ARM_LEN } = CONFIG;
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -140,6 +140,54 @@ console.log('\n=== TEST C: slip odds per full carry (Monte Carlo, 5000 runs each
     if (archetype.key === 'bunny') check('bunny is mid-risk (10–40%)', pct >= 10 && pct <= 40, `${pct.toFixed(1)}%`);
     if (archetype.key === 'octopus') check('octopus is a gamble (35–70%)', pct >= 35 && pct <= 70, `${pct.toFixed(1)}%`);
   }
+}
+
+// =========================================================
+console.log('\n=== TEST D: hidden depth + first mutation (M2/M3) ===');
+{
+  // Depth weighting: octopus counts double.
+  check('bear is worth 1 depth', depthGain('bear') === 1);
+  check('bunny is worth 1 depth', depthGain('bunny') === 1);
+  check('octopus is worth 2 depth (of the deep)', depthGain('octopus') === 2);
+
+  // Below the threshold, NOTHING mutates — no matter how the dice land.
+  let earlyWrong = 0;
+  for (let d = 0; d < CONFIG.MUTATION_DEPTH; d++) {
+    for (let t = 0; t < 200; t++) {
+      if (rollWrongness('bear', d, Math.random) !== null) earlyWrong++;
+    }
+  }
+  check(`no mutation below depth ${CONFIG.MUTATION_DEPTH} (1000 rolls)`, earlyWrong === 0);
+
+  // At/after the threshold, every new bear is wrong — one variant each.
+  const variants = new Set();
+  let allWrong = true;
+  for (let t = 0; t < 500; t++) {
+    const w = rollWrongness('bear', CONFIG.MUTATION_DEPTH, Math.random);
+    if (w === null) allWrong = false; else variants.add(w);
+  }
+  check(`at depth ${CONFIG.MUTATION_DEPTH}, every new bear arrives wrong`, allWrong);
+  check('both variants occur (seam + eye)', variants.has('seam') && variants.has('eye'), [...variants].join(', '));
+  check('only bears mutate for now', rollWrongness('bunny', 99, Math.random) === null && rollWrongness('octopus', 99, Math.random) === null);
+
+  // Ambience: monotonic, restrained per step (deniable), floored (never black).
+  check('depth 0 is full brightness', ambienceScale(0) === 1);
+  let monotonic = true, maxStep = 0;
+  for (let d = 1; d <= 40; d++) {
+    const delta = ambienceScale(d - 1) - ambienceScale(d);
+    if (delta < 0) monotonic = false;
+    maxStep = Math.max(maxStep, delta);
+  }
+  check('ambience only ever darkens', monotonic);
+  check('single-step change stays subtle (≤ 3%)', maxStep <= 0.03, `max step ${(maxStep * 100).toFixed(1)}%`);
+  check('ambience floors out — never fully dark', ambienceScale(1000) === CONFIG.AMBIENCE_FLOOR, `floor ${CONFIG.AMBIENCE_FLOOR}`);
+  const startVsEnd = 1 - ambienceScale(12);
+  check('but start-vs-depth-12 screenshot is unmistakable (≥ 20%)', startVsEnd >= 0.20, `${(startVsEnd * 100).toFixed(0)}% darker`);
+
+  // shadeColor sanity.
+  check('shadeColor at scale 1 is identity', shadeColor('#12181f', 1) === '#12181f');
+  check('shadeColor halves channels', shadeColor('#204080', 0.5) === '#102040');
+  check('shadeColor pads small channels', shadeColor('#0a0a0a', 0.5) === '#050505');
 }
 
 // =========================================================
