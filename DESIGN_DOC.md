@@ -2,7 +2,10 @@
 *(working title — bikeshed later, not now)*
 
 Last updated: 2026-07-07
-Status: **M2+M3 complete — hidden depth meter and first mutation are in. Next: playtest the reveal, then M4 (more mutation stages + ambient sound shift).**
+Status: **M3.1 complete — manual carry + hidden depth + first mutation. Next: playtest the reveal; token/credit economy under design (see §6). Then M4.**
+
+### Implementation note (M3.1 — manual carry)
+The auto-return was doing the most dramatic part of the game *for* the player. Now, after the claw rises with a prize, the player steers it themselves (state `carrying`) and presses Drop/Space again to open the jaws (button relabels to **Release** while loaded). The slip clock keeps ticking during the whole carry, so slip odds scale with how long you take — the Monte Carlo numbers in TEST C are now the *best case* for a direct carry. Release anywhere: over the chute it scores; over the bin it just falls back (real-machine behavior, and the knock-in exploit still works). A slip mid-carry drops the claw back to `idle` where it stands.
 
 ### Implementation note (M2 + M3 — the quiet turn)
 Shipped together because M2 alone has nothing to playtest. Design rule for this milestone was **restraint — the moment must be deniable**:
@@ -66,7 +69,8 @@ This is **Milestone 0**. Everything else in the original pitch (corruption meter
    - **M1.1 — Deterministic pinch + transport slip + articulated claw** ✅: aim decides the grab, shape/weight decide whether you keep it; floor hole for deposits. *Superseded by M1.2 — arm geometry bug.*
    - **M1.2 — Fixed jaw geometry + plushies + headless validation** ✅ *current*: arms splay properly, contact-stop closing, bear/bunny/octopus plush art matching physics silhouettes, automated physics test suite (`validate.js`).
 3. **M2 — Corruption meter** ✅: each successful catch increments a hidden "depth" value, weighted (octopus ×2); never displayed.
-4. **M3 — First mutation** ✅ *current*: at depth ≥ 5, new bears spawn with one small wrongness (seam across the face, or one flat black eye) and the ambience darkens per depth level. No announcement — the reveal must be deniable. *Next: playtest whether it lands.*
+4. **M3 — First mutation** ✅: at depth ≥ 5, new bears spawn with one small wrongness (seam across the face, or one flat black eye) and the ambience darkens per depth level. No announcement — the reveal must be deniable. *Next: playtest whether it lands.*
+   - **M3.1 — Manual carry** ✅ *current*: player steers the loaded claw and releases it manually; slip risk is player-paced.
 5. **M4 — Full Act 1 + Act 2 start**: multiple mutation stages, ambient sound shift.
 6. **M5 — NPC / cult presence**: janitor figure, dialogue barks.
 7. **M6 — Branching ending**: feed it / smash it / walk away.
@@ -77,6 +81,11 @@ Rule of thumb: don't start the next milestone until the current one is actually 
 New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") at a rundown boardwalk arcade. The machine is a conduit to something dumped in the water beneath the pier by an old cult. Playing it further "attunes" it. Other employees are cult members using winners' toys as offerings. Ending choices: feed it, destroy it, or walk away.
 
 ## 6. Open questions / decisions for later
+- **Token economy (under design, not implemented).** One token = 5 tries; out of tokens → insert another. Candidate links to the depth meter, roughly in order of preference:
+  1. *The machine starts paying.* Catches can refund tries/tokens, and the octopus — the thing that corrupts fastest at ×2 depth — pays best. The player funds their own descent; greed is the cult mechanic. Deeper = more generous, which is exactly backwards for a claw machine, which is the point.
+  2. *Inserting a token is an offering.* Each insert = +1 depth. Depth becomes catches + payments; you attune the machine with money as well as wins.
+  3. *Tokens are sessions, depth is permanent.* New token never resets depth — the corruption is in the machine, not the visit. Running out of tokens is the natural "walk away?" decision point that M6's endings need.
+  4. *Token art mutates with depth* like the bears do (wet, barnacled, wrong mint year) — cosmetic, composable with any of the above.
 - Mobile touch controls vs. keyboard/mouse only (decide by M1)
 - Art style: pixel art vs. flat vector shapes (placeholder shapes fine through M2)
 - Sound: chiptune-degrading-to-organic — needs a sound designer or royalty-free source pass at M4

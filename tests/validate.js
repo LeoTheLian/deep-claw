@@ -122,7 +122,7 @@ console.log('\n=== TEST C: slip odds per full carry (Monte Carlo, 5000 runs each
   const riseFrames = Math.ceil((CONFIG.CLAW_MAX_Y - CONFIG.CLAW_MIN_Y) / CONFIG.DROP_SPEED);
   const avgReturnFrames = Math.ceil((HOLE_CENTER - (BIN_LEFT + HOLE_LEFT) / 2) / CONFIG.CLAW_SPEED);
   const frames = riseFrames + avgReturnFrames;
-  console.log(`  (transport ≈ ${frames} frames: ${riseFrames} rise + ~${avgReturnFrames} return)`);
+  console.log(`  (transport ≈ ${frames} frames: ${riseFrames} rise + ~${avgReturnFrames} direct carry — best case; the carry is player-paced, so dawdling only makes these odds worse)`);
 
   for (const archetype of ARCHETYPES) {
     const body = archetype.spawn(200, 200);

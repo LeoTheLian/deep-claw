@@ -6,8 +6,9 @@ A cosmic-horror claw machine game. Catch plushies. Notice something is wrong wit
 
 Open `src/index.html` in any browser. No build step, no server needed.
 
-- **← / → arrows** (or on-screen buttons): move the claw
-- **Space** (or Drop button): drop and grab
+- **← / → arrows** (or on-screen buttons): move the claw — including while carrying a prize
+- **Space** (or Drop button): drop and grab; press again while carrying to release
+- The claw doesn't return by itself: carry your catch to the glowing chute and let go. It can slip the whole way.
 
 ## Project layout
 

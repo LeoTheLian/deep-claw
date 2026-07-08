@@ -139,7 +139,7 @@ const claw = {
   y: CONFIG.CLAW_MIN_Y,
   speed: CONFIG.CLAW_SPEED,
   dropSpeed: CONFIG.DROP_SPEED,
-  state: 'idle', // idle -> dropping -> closing -> rising -> returning -> releasing
+  state: 'idle', // idle -> dropping -> closing -> rising -> carrying -> releasing
   openAmount: 1,
   grabbedBody: null,
   grabChecked: false,
@@ -169,7 +169,7 @@ let attempts = 0;
 const keys = {};
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
-  if (e.code === 'Space') startDrop();
+  if (e.code === 'Space') dropOrRelease();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -183,15 +183,21 @@ function bindHold(id, code) {
 }
 bindHold('left', 'ArrowLeft');
 bindHold('right', 'ArrowRight');
-document.getElementById('drop').addEventListener('click', startDrop);
+const dropBtn = document.getElementById('drop');
+dropBtn.addEventListener('click', dropOrRelease);
 
-function startDrop() {
+// One button, two meanings: drop when idle, let go when carrying.
+function dropOrRelease() {
   if (claw.state === 'idle') {
     claw.state = 'dropping';
     claw.grabChecked = false;
     attempts++;
     attemptsEl.textContent = attempts;
     messageEl.textContent = '';
+  } else if (claw.state === 'carrying') {
+    claw.state = 'releasing';
+    claw.releaseTimer = 50;
+    releaseGrip();
   }
 }
 
@@ -214,7 +220,7 @@ function tryGrab() {
     length: 2,
   });
   World.add(world, claw.constraint);
-  showMessage(`Got the ${target.archetype.key}... hold on.`, 1200);
+  showMessage(`Got the ${target.archetype.key} — carry it to the chute.`, 1600);
   return true;
 }
 
@@ -279,20 +285,19 @@ function update() {
     checkSlip();
     if (claw.y <= CONFIG.CLAW_MIN_Y) {
       claw.y = CONFIG.CLAW_MIN_Y;
-      claw.state = 'returning';
+      claw.state = claw.grabbedBody ? 'carrying' : 'idle';
     }
   }
 
-  if (claw.state === 'returning') {
+  // Manual carry: the player steers the loaded claw and releases it
+  // themselves. The slip clock keeps ticking the whole way — hesitate
+  // over the bin and the odds are yours to own.
+  if (claw.state === 'carrying') {
+    if (keys['ArrowLeft']) claw.x -= claw.speed;
+    if (keys['ArrowRight']) claw.x += claw.speed;
+    claw.x = Math.max(BIN_LEFT + 40, Math.min(BIN_RIGHT - 40, claw.x));
     checkSlip();
-    if (Math.abs(claw.x - HOLE_CENTER) > claw.speed) {
-      claw.x += Math.sign(HOLE_CENTER - claw.x) * claw.speed;
-    } else {
-      claw.x = HOLE_CENTER;
-      claw.state = 'releasing';
-      claw.releaseTimer = 50;
-      releaseGrip();
-    }
+    if (!claw.grabbedBody) claw.state = 'idle';
   }
 
   if (claw.state === 'releasing') {
@@ -305,6 +310,9 @@ function update() {
     claw.constraint.pointA.x = claw.x;
     claw.constraint.pointA.y = claw.y + 30;
   }
+
+  const label = claw.state === 'carrying' ? 'Release' : 'Drop';
+  if (dropBtn.textContent !== label) dropBtn.textContent = label;
 
   updateArmPose();
   Engine.update(engine, 1000 / 60);
