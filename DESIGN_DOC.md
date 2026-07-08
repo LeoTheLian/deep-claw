@@ -2,7 +2,24 @@
 *(working title — bikeshed later, not now)*
 
 Last updated: 2026-07-07
-Status: **M3.2 complete — token economy on top of manual carry + hidden depth + first mutation. Next: playtest the whole loop, then M4.**
+Status: **M4.1 complete — second mutation stage + ambient sound bed. Next: continue M4, then a full UI beautification pass before plot-heavy content.**
+
+### Implementation note (M4.1 — Act 2 begins to register)
+Started milestone 4 by making the machine change in two new ways: what spawns gets another escalation tier, and the cabinet itself now sounds wrong once the player touches it.
+- **Second mutation stage** (`MUTATION_DEPTH_MID = 9`): before the overt depth-14 override, every newly spawned prize now rolls from an archetype-specific mid-stage set. Bears escalate to `['crownEye', 'splitSmile']`, bunnies to `['forkEar', 'gashMouth']`, and octopi to `['ringEye', 'hookArm']`. This stage overrides the bear-only mild set, and the overt stage still overrides everything.
+- **Ambient sound shift** (`ambienceProfile(depth)`): added a pure audio-profile helper in `claw-core.js` so the browser layer can drive a procedural low hum without audio assets. As depth rises, the hum drops in pitch, wobbles more, gets darker under a lower filter ceiling, and grows slightly louder.
+- **Browser audio implementation**: `index.html` now creates a tiny Web Audio graph on first user interaction and updates it from hidden depth. There is still no explicit corruption sting or announcement; the sound is just the cabinet settling into a worse register. Added a `Sound` toggle because mobile/browser autoplay rules require user control anyway.
+
+### Implementation note (M3.4 — make the "small" wrongness land)
+Kept the same thresholds and progression, but tuned the first mutation stage so players actually notice it while still being able to doubt what they saw.
+- **Mild wrongness pass** (`MUTATION_DEPTH = 5`, bear-only): replaced `['seam', 'eye']` with `MILD_WRONGNESS = ['budEye', 'tendril', 'warp']`. In practice: a tiny extra eye-bud near the brow, a short cheek tendril, or a slightly warped muzzle smile. Overt stage at depth 14 is unchanged and still overrides mild.
+- **Contract update**: `rollWrongness()` now draws mild variants from `MILD_WRONGNESS` and exports the set so TEST D can verify mild/overt separation directly against source constants.
+- **Mobile browser hardening**: safe-area padding for notched screens, canvas sizing that respects short viewports, wrapped controls with wider touch targets, and `touchend`/`touchcancel` handling in `bindHold` to avoid sticky input on mobile.
+
+### Implementation note (M3.3 — undeniable, and playable in your pocket)
+Two changes shipped together because the second was only worth doing once the first gave us something worth testing on a phone.
+- **Overt wrongness stage** (`MUTATION_DEPTH_2 = 14`, `OVERT_WRONGNESS = ['extraEye', 'tentacle', 'maw']`): past this depth, every **newly spawned** prize — bear, bunny, *or* octopus — arrives with an undeniable mutation instead of the mild bear-only one: a small third eye, a curling tentacle emerging from the body, or a jagged extra maw. Checked in `rollWrongness()` before the mild-stage check, so depth ≥ 14 always overrides depth ≥ 5. Rendering is one shared `drawOvertWrongness()` helper called from all three plushie-drawing functions in `index.html`, layered on top of each archetype's existing art (mild-stage bear rendering and the octopus's baseline mismatched eyes are untouched). TEST D locks the threshold, the variant set, and that mild/overt never overlap.
+- **Mobile playability**: viewport meta tag (`width=device-width, initial-scale=1, user-scalable=no`), responsive canvas (`max-width: 96vw`), `touch-action`/`overscroll-behavior`/tap-highlight rules to stop the page from scrolling or zooming under a thumb, and a narrow-screen media query that enlarges buttons and stacks the legend. Touch handling itself (`bindHold`) already existed from M1; this was purely the missing viewport/CSS layer.
 
 ### Implementation note (M3.2 — the funding loop)
 Wired the token economy the design sketch (§6) landed on — options 1+2+3 stacked into one closed loop, and the loop is the point: **you pay to descend, descending pays you back, and the only exit is refusing the money.**
@@ -18,11 +35,11 @@ The auto-return was doing the most dramatic part of the game *for* the player. N
 ### Implementation note (M2 + M3 — the quiet turn)
 Shipped together because M2 alone has nothing to playtest. Design rule for this milestone was **restraint — the moment must be deniable**:
 - **Hidden depth value** (`depth`): +1 per prize in the chute, **+2 for the octopus** (it is of the deep). Never displayed — no HUD field, no message, no sound. It only leaks out through consequences.
-- **Mutation threshold** (`MUTATION_DEPTH = 5`): at depth ≥ 5, every **newly spawned** bear arrives with exactly one small wrongness, rolled at spawn: `'seam'` (the stitch seam runs across the face instead of down the muzzle) or `'eye'` (one button eye is a flat black dot — no glint). Bears already in the bin are untouched, so a player can hold two bears side by side and doubt themselves. Bunny and octopus don't mutate yet (the octopus was born wrong — mismatched eyes since level one).
+- **Mutation threshold** (`MUTATION_DEPTH = 5`): at depth ≥ 5, every **newly spawned** bear arrives with exactly one small wrongness, rolled at spawn from `MILD_WRONGNESS = ['budEye', 'tendril', 'warp']` (tiny extra eye-bud, short cheek tendril, or subtly warped smile). Bears already in the bin are untouched, so a player can hold two bears side by side and doubt themselves. At depth 9, all archetypes escalate into the new M4 mid-stage; at depth 14, all archetypes escalate again into the overt stage.
 - **Ambience** (`ambienceScale`): background surfaces darken 2.5% per depth level, floored at 55% brightness. Imperceptible frame to frame; screenshot depth 0 vs depth 12 and it's ~30% darker — unmistakable.
-- All of it lives in `claw-core.js` as pure functions (`depthGain`, `rollWrongness`, `ambienceScale`, `shadeColor`), so TEST D in `validate.js` locks the contract: nothing mutates below threshold, everything after, single ambience step ≤ 3%, floor holds.
+- All of it lives in `claw-core.js` as pure functions (`depthGain`, `rollWrongness`, `ambienceScale`, `ambienceProfile`, `shadeColor`), so TEST D in `validate.js` locks the contract: nothing mutates below threshold, every later threshold overrides the earlier one, ambience still darkens subtly, and the audio profile shifts monotonically deeper.
 
-Deliberately **not** done yet (candidates for next, in sequence order): game-feel/juice pass (claw sway, grab sound, screen shake on slip), mobile/touch polish for hand-the-phone playtesting. Both sequenced after we playtest whether the mutation reveal actually lands.
+Deliberately **not** done yet (candidate for next): continue M4 with more cabinet/environment response, then do a dedicated UI beauty pass before bringing in plot-forward NPC/cult beats. Add to that pass: make the prize hole/drop target read immediately at a glance, and revisit claw/prize scale until the machine feels chunkier on screen.
 
 ### Repo restructure (post-M1.2)
 Project moved into a proper git repository (`deep-claw/`). The flagged refactor is done: **`src/claw-core.js`** is now the single source of truth for physics constants and pure gameplay functions, imported by both the game (`src/index.html`) and the test suite (`tests/validate.js`) — constants can no longer drift between them. Old prototypes preserved in `archive/`. Run tests with `npm install && npm test`.
@@ -75,13 +92,18 @@ This is **Milestone 0**. Everything else in the original pitch (corruption meter
 1. **M0 — Grab mechanic prototype** ✅ *done, but too easy — see playtest note above*: one claw, one prize type, catch it, repeat. Pure distance-check, no physics.
 2. **M1 — Real physics + shape-dependent grip** ✅: Matter.js rigid bodies, 3 prize archetypes. *Superseded by M1.1 — random pinch felt unfair.*
    - **M1.1 — Deterministic pinch + transport slip + articulated claw** ✅: aim decides the grab, shape/weight decide whether you keep it; floor hole for deposits. *Superseded by M1.2 — arm geometry bug.*
-   - **M1.2 — Fixed jaw geometry + plushies + headless validation** ✅ *current*: arms splay properly, contact-stop closing, bear/bunny/octopus plush art matching physics silhouettes, automated physics test suite (`validate.js`).
+   - **M1.2 — Fixed jaw geometry + plushies + headless validation** ✅: arms splay properly, contact-stop closing, bear/bunny/octopus plush art matching physics silhouettes, automated physics test suite (`validate.js`).
 3. **M2 — Corruption meter** ✅: each successful catch increments a hidden "depth" value, weighted (octopus ×2); never displayed.
-4. **M3 — First mutation** ✅: at depth ≥ 5, new bears spawn with one small wrongness (seam across the face, or one flat black eye) and the ambience darkens per depth level. No announcement — the reveal must be deniable. *Next: playtest whether it lands.*
-   - **M3.1 — Manual carry** ✅ *current*: player steers the loaded claw and releases it manually; slip risk is player-paced.
+4. **M3 — First mutation** ✅: at depth ≥ 5, new bears spawn with one small wrongness (`budEye`, `tendril`, or `warp`) and the ambience darkens per depth level. No announcement — the reveal must be deniable.
+   - **M3.1 — Manual carry** ✅: player steers the loaded claw and releases it manually; slip risk is player-paced.
+   - **M3.2 — Token economy** ✅: a token buys 5 tries; catches can refund a token (octopus always does); running dry with no tokens left is a dead stop. Pay to descend, descending pays you back.
+   - **M3.3 — Overt mutation + mobile playability** ✅: at depth ≥ 14, every newly spawned prize (any archetype) gets an undeniable mutation (extra eye, tentacle, or extra maw); viewport/CSS pass makes the game playable on a phone.
+   - **M3.4 — Mild mutation + mobile hardening pass** ✅: depth-5 bear wrongness now uses more disturbing but still deniable variants (`budEye`, `tendril`, `warp`), and mobile layout/input handling was tightened for real browser playtests.
 5. **M4 — Full Act 1 + Act 2 start**: multiple mutation stages, ambient sound shift.
-6. **M5 — NPC / cult presence**: janitor figure, dialogue barks.
-7. **M6 — Branching ending**: feed it / smash it / walk away.
+   - **M4.1 — Second mutation stage + ambient sound bed** ✅ *current*: added the depth-9 archetype-specific mutation tier and a procedural cabinet hum driven by hidden depth.
+6. **M5 — UI beautification / cabinet presentation pass**: rework the whole visual presentation, cabinet framing, typography, and HUD polish before plot-heavy content starts competing for attention.
+7. **M6 — NPC / cult presence**: janitor figure, dialogue barks.
+8. **M7 — Branching ending**: feed it / smash it / walk away.
 
 Rule of thumb: don't start the next milestone until the current one is actually fun in isolation.
 
@@ -94,7 +116,7 @@ New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") 
   2. *Inserting a token is an offering.* Each insert = +1 depth. Depth becomes catches + payments; you attune the machine with money as well as wins.
   3. *Tokens are sessions, depth is permanent.* New token never resets depth — the corruption is in the machine, not the visit. Running out of tokens is the natural "walk away?" decision point that M6's endings need.
   4. *Token art mutates with depth* like the bears do (wet, barnacled, wrong mint year) — cosmetic, composable with any of the above.
-- Mobile touch controls vs. keyboard/mouse only (decide by M1)
+- UI beautification scope: cabinet framing, HUD treatment, background atmosphere, button styling, and a much clearer drop-hole target now has its own milestone before NPC/plot work.
 - Art style: pixel art vs. flat vector shapes (placeholder shapes fine through M2)
 - Sound: chiptune-degrading-to-organic — needs a sound designer or royalty-free source pass at M4
 - Save/progress system — not needed until M4+
@@ -102,7 +124,7 @@ New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") 
 ## 7. File index
 - `README.md` — repo overview and how to play/test
 - `DESIGN_DOC.md` — this file
-- `src/index.html` — the game (current: M2+M3 — hidden depth, first mutation, ambience fade)
+- `src/index.html` — the game (current: M4.1 — second mutation stage + depth-driven ambient sound bed)
 - `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth), incl. depth/mutation/ambience rules
 - `tests/validate.js` — headless physics test suite (`npm test`)
 - `archive/` — superseded prototypes (m0, m1, m1.1), kept for reference

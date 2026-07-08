@@ -6,7 +6,7 @@
 
 const Matter = require('matter-js');
 const { Engine, World, Bodies, Constraint } = Matter;
-const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
+const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
 
 const { W, H, BIN_LEFT, FLOOR_Y, HOLE_CENTER, HOLE_LEFT, ARM_LEN } = CONFIG;
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -38,10 +38,14 @@ console.log('\n=== TEST A: jaw geometry — arms must never cross ===');
     maxGap = Math.max(maxGap, gap);
   }
   check('fingertips never cross (gap always > 0)', !crossed, `min gap ${minGap.toFixed(1)}px`);
-  check('closed gap smaller than smallest prize (24px)', minGap < 24, `${minGap.toFixed(1)}px at closed`);
-  check('open gap wide enough for the biggest prize (36px)', maxGap > 60, `${maxGap.toFixed(1)}px at open`);
+  const prizeWidths = ARCHETYPES.map((archetype) => {
+    const probe = archetype.spawn(0, 0);
+    return +(probe.bounds.max.x - probe.bounds.min.x).toFixed(1);
+  }).sort((a, b) => a - b);
+  check(`closed gap smaller than smallest prize (${prizeWidths[0]}px)`, minGap < prizeWidths[0], `${minGap.toFixed(1)}px at closed`);
+  check(`open gap wide enough for the biggest prize (${prizeWidths[2]}px)`, maxGap > prizeWidths[2] + 20, `${maxGap.toFixed(1)}px at open`);
 
-  for (const width of [24, 30, 34]) {
+  for (const width of prizeWidths) {
     let found = false;
     for (let a = 0; a <= 1.0001; a += 0.01) {
       if (jawGap(a) <= width + 4) { found = true; break; }
@@ -167,8 +171,38 @@ console.log('\n=== TEST D: hidden depth + first mutation (M2/M3) ===');
     if (w === null) allWrong = false; else variants.add(w);
   }
   check(`at depth ${CONFIG.MUTATION_DEPTH}, every new bear arrives wrong`, allWrong);
-  check('both variants occur (seam + eye)', variants.has('seam') && variants.has('eye'), [...variants].join(', '));
-  check('only bears mutate for now', rollWrongness('bunny', 99, Math.random) === null && rollWrongness('octopus', 99, Math.random) === null);
+  check('mild variants match MILD_WRONGNESS set', MILD_WRONGNESS.every((v) => variants.has(v)) && variants.size === MILD_WRONGNESS.length, [...variants].join(', '));
+
+  // Before the mid-stage, mild stage is still bear-only.
+  check('mild stage stays bear-only before mid-stage', rollWrongness('bunny', CONFIG.MUTATION_DEPTH_MID - 1, Math.random) === null && rollWrongness('octopus', CONFIG.MUTATION_DEPTH_MID - 1, Math.random) === null);
+
+  // At/after the mid-stage, every archetype is wrong again, but not yet overt.
+  let allMidWrong = true;
+  const seenMid = { bear: new Set(), bunny: new Set(), octopus: new Set() };
+  for (const key of ['bear', 'bunny', 'octopus']) {
+    for (let t = 0; t < 300; t++) {
+      const w = rollWrongness(key, CONFIG.MUTATION_DEPTH_MID, Math.random);
+      if (w === null) allMidWrong = false; else seenMid[key].add(w);
+    }
+  }
+  check(`at depth ${CONFIG.MUTATION_DEPTH_MID}, every archetype arrives mid-stage wrong`, allMidWrong);
+  check('mid-stage bear variants match MID_WRONGNESS', MID_WRONGNESS.bear.every((v) => seenMid.bear.has(v)) && seenMid.bear.size === MID_WRONGNESS.bear.length, [...seenMid.bear].join(', '));
+  check('mid-stage bunny variants match MID_WRONGNESS', MID_WRONGNESS.bunny.every((v) => seenMid.bunny.has(v)) && seenMid.bunny.size === MID_WRONGNESS.bunny.length, [...seenMid.bunny].join(', '));
+  check('mid-stage octopus variants match MID_WRONGNESS', MID_WRONGNESS.octopus.every((v) => seenMid.octopus.has(v)) && seenMid.octopus.size === MID_WRONGNESS.octopus.length, [...seenMid.octopus].join(', '));
+
+  // At/after the overt threshold, EVERY archetype arrives wrong — undeniably.
+  let allOvertWrong = true;
+  const overtVariants = new Set();
+  for (const key of ['bear', 'bunny', 'octopus']) {
+    for (let t = 0; t < 300; t++) {
+      const w = rollWrongness(key, CONFIG.MUTATION_DEPTH_2, Math.random);
+      if (w === null) allOvertWrong = false; else overtVariants.add(w);
+    }
+  }
+  check(`at depth ${CONFIG.MUTATION_DEPTH_2}, every archetype arrives overtly wrong`, allOvertWrong);
+  check('overt variants match OVERT_WRONGNESS set', OVERT_WRONGNESS.every((v) => overtVariants.has(v)) && overtVariants.size === OVERT_WRONGNESS.length, [...overtVariants].join(', '));
+  check('overt variants are distinct from mild variants', MILD_WRONGNESS.every((v) => !overtVariants.has(v)));
+  check('overt variants are distinct from mid variants', Object.values(MID_WRONGNESS).flat().every((v) => !overtVariants.has(v)));
 
   // Ambience: monotonic, restrained per step (deniable), floored (never black).
   check('depth 0 is full brightness', ambienceScale(0) === 1);
@@ -188,6 +222,15 @@ console.log('\n=== TEST D: hidden depth + first mutation (M2/M3) ===');
   check('shadeColor at scale 1 is identity', shadeColor('#12181f', 1) === '#12181f');
   check('shadeColor halves channels', shadeColor('#204080', 0.5) === '#102040');
   check('shadeColor pads small channels', shadeColor('#0a0a0a', 0.5) === '#050505');
+
+  // Ambient sound profile: lower, slower, darker, louder with depth.
+  const a0 = ambienceProfile(0);
+  const aMid = ambienceProfile(CONFIG.MUTATION_DEPTH_MID);
+  const aDeep = ambienceProfile(CONFIG.MUTATION_DEPTH_2);
+  check('ambienceProfile lowers the hum with depth', aMid.humHz < a0.humHz && aDeep.humHz <= aMid.humHz, `${a0.humHz.toFixed(1)} → ${aMid.humHz.toFixed(1)} → ${aDeep.humHz.toFixed(1)}`);
+  check('ambienceProfile increases wobble with depth', aMid.wobbleHz > a0.wobbleHz && aDeep.wobbleHz >= aMid.wobbleHz, `${a0.wobbleHz.toFixed(2)} → ${aMid.wobbleHz.toFixed(2)} → ${aDeep.wobbleHz.toFixed(2)}`);
+  check('ambienceProfile lowers the filter with depth', aMid.lowpassHz < a0.lowpassHz && aDeep.lowpassHz <= aMid.lowpassHz, `${a0.lowpassHz.toFixed(0)} → ${aMid.lowpassHz.toFixed(0)} → ${aDeep.lowpassHz.toFixed(0)}`);
+  check('ambienceProfile raises gain with depth', aMid.gain > a0.gain && aDeep.gain >= aMid.gain, `${a0.gain.toFixed(3)} → ${aMid.gain.toFixed(3)} → ${aDeep.gain.toFixed(3)}`);
 }
 
 // =========================================================

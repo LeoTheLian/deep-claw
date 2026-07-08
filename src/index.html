@@ -2,114 +2,369 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>The Deep Claw</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
 <script src="./claw-core.js"></script>
 <style>
   :root {
-    --bg: #0d1117;
-    --glass: #161d26;
+    --bg-top: #fff4db;
+    --bg-bottom: #d8eeff;
     --text: #eaeaea;
-    --accent: #4fd1c5;
+    --accent: #73f3e0;
     --warn: #e85d5d;
+    --horror: 0;
+    --eye-alpha: 0;
+    --tentacle-alpha: 0;
+    --tentacle-drift-x: 0px;
+    --tentacle-drift-y: 0px;
+    --tentacle-sway: 0deg;
+    --cabinet-glow: 0.08;
+    --marquee-flicker: 0.95;
   }
+  * { box-sizing: border-box; }
   html, body {
     margin: 0;
     height: 100%;
-    background: var(--bg);
+    width: 100%;
     color: var(--text);
-    font-family: 'Courier New', monospace;
+    font-family: 'Trebuchet MS', 'Segoe UI', sans-serif;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    overflow: hidden;
   }
-  h1 {
-    font-size: 16px;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    color: var(--accent);
-    margin: 0;
+
+  #bgFX {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    transition: background 260ms linear, filter 300ms linear;
+    background:
+      radial-gradient(1200px 680px at 50% -12%, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0.08) 58%, transparent 90%),
+      linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+    filter: saturate(calc(1 - var(--horror) * 0.35)) contrast(calc(1 + var(--horror) * 0.12));
   }
-  #stage {
-    background: var(--glass);
-    border: 3px solid #333c47;
-    border-radius: 6px;
+  #bgFX::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: var(--eye-alpha);
+    transition: opacity 320ms ease-out;
+    background: radial-gradient(980px 540px at 50% 18%, rgba(18, 34, 41, 0.16) 0%, rgba(18, 34, 41, 0.04) 48%, transparent 86%);
   }
-  #controls { display: flex; gap: 10px; }
-  button {
-    background: #232c37;
-    color: var(--text);
-    border: 1px solid #3a4453;
-    border-radius: 4px;
-    padding: 10px 18px;
-    font-family: inherit;
-    font-size: 14px;
-    cursor: pointer;
+  #bgFX::after {
+    content: '';
+    position: absolute;
+    inset: -6% -10%;
+    opacity: var(--tentacle-alpha);
+    transition: opacity 320ms ease-out;
+    background:
+      radial-gradient(54% 30% at 10% 100%, rgba(42, 121, 128, 0.45) 0%, rgba(42, 121, 128, 0.2) 42%, transparent 66%),
+      radial-gradient(62% 34% at 88% 100%, rgba(58, 132, 118, 0.42) 0%, rgba(58, 132, 118, 0.18) 45%, transparent 68%),
+      repeating-conic-gradient(from 192deg at 50% 116%, rgba(19, 64, 75, 0.24) 0 10deg, transparent 10deg 22deg);
+    filter: blur(1.6px) saturate(1.25);
+    transform: translate(var(--tentacle-drift-x), var(--tentacle-drift-y));
   }
-  button:hover { background: #2c3644; }
-  button:active { background: var(--accent); color: #0d1117; }
-  button:disabled { opacity: 0.4; cursor: default; }
-  button:disabled:hover { background: #232c37; }
-  #insert { border-color: #4a3a2a; }
-  #insert:not(:disabled) { border-color: #b5854f; color: #d9b98c; }
-  #hud {
-    font-size: 13px;
-    color: #8a97a8;
+
+  #bgTentacles {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: calc(var(--tentacle-alpha) * 0.94);
+    transition: opacity 340ms ease-out;
+    mix-blend-mode: multiply;
+    filter: saturate(1.18) contrast(1.08);
+  }
+  .bg-tentacle {
+    position: absolute;
+    bottom: -18%;
+    width: 124px;
+    height: 430px;
+    border-radius: 58% 42% 64% 36% / 76% 24% 71% 29%;
+    transform-origin: 50% 100%;
+    background:
+      linear-gradient(156deg, rgba(27, 94, 98, 0.9) 0%, rgba(35, 112, 115, 0.76) 44%, rgba(24, 86, 97, 0.86) 100%);
+    box-shadow:
+      inset -14px 0 18px rgba(12, 44, 50, 0.48),
+      inset 8px 0 12px rgba(146, 215, 206, 0.14),
+      0 0 18px rgba(17, 58, 68, 0.35);
+    animation: tentacleDrift var(--dur, 12s) ease-in-out infinite;
+    animation-delay: var(--delay, 0s);
+  }
+  .bg-tentacle::before {
+    content: '';
+    position: absolute;
+    left: 12%;
+    right: 16%;
+    top: 14%;
+    bottom: 14%;
+    border-radius: inherit;
+    background: radial-gradient(80% 100% at 36% 34%, rgba(221, 242, 238, 0.2) 0%, transparent 62%);
+    opacity: 0.6;
+  }
+  .bg-tentacle::after {
+    content: '';
+    position: absolute;
+    width: 22px;
+    height: 72%;
+    right: 7px;
+    top: 13%;
+    border-radius: 999px;
+    background:
+      repeating-radial-gradient(circle at 50% 7px, rgba(208, 247, 236, 0.58) 0 3px, rgba(82, 161, 153, 0.2) 4px 7px, transparent 8px 14px);
+    opacity: 0.42;
+    filter: blur(0.18px);
+  }
+  .bg-tentacle.t1 { left: 2%; --dur: 14.5s; --delay: -2.4s; transform: rotate(-16deg) translateY(5px); }
+  .bg-tentacle.t2 { left: 18%; --dur: 11.8s; --delay: -4.1s; transform: rotate(-8deg) translateY(9px); }
+  .bg-tentacle.t3 { left: 70%; --dur: 12.8s; --delay: -1.3s; transform: rotate(10deg) translateY(8px); }
+  .bg-tentacle.t4 { left: 84%; --dur: 15.2s; --delay: -3.5s; transform: rotate(18deg) translateY(6px); }
+  .bg-tentacle.t5 { left: 48%; --dur: 13.6s; --delay: -5.7s; transform: rotate(2deg) translateY(12px); }
+
+  @keyframes tentacleDrift {
+    0%, 100% { transform: rotate(calc(var(--tentacle-sway) * 0.3)) translateY(10px); }
+    28% { transform: rotate(calc(-8deg + var(--tentacle-sway) * 0.65)) translateY(2px); }
+    56% { transform: rotate(calc(7deg + var(--tentacle-sway) * -0.45)) translateY(-4px); }
+    78% { transform: rotate(calc(-3deg + var(--tentacle-sway) * 0.55)) translateY(3px); }
+  }
+
+  #bgEyes {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: var(--eye-alpha);
+    transition: opacity 300ms linear;
+    mix-blend-mode: multiply;
+  }
+  .bg-eye {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.82);
+    transition: opacity 620ms ease-out, transform 620ms ease-out;
+    background:
+      radial-gradient(62% 72% at 50% 50%, rgba(12, 8, 18, 0.96) 0 24%, rgba(194, 232, 245, 0.9) 30% 54%, rgba(153, 208, 223, 0.38) 62%, transparent 74%);
+    filter: blur(0.15px);
+  }
+  .bg-eye::after {
+    content: '';
+    position: absolute;
+    width: 22%;
+    height: 30%;
+    top: 29%;
+    left: 30%;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.76);
+  }
+  .bg-eye.active {
+    opacity: var(--eye-o, 0.16);
+    transform: translate(-50%, -50%) scale(var(--eye-s, 1));
+  }
+
+  #cabinet {
+    position: relative;
+    z-index: 1;
+    width: min(94vw, 660px);
+    border-radius: 22px;
+    background: linear-gradient(180deg, #22384d 0%, #13232f 100%);
+    border: 2px solid rgba(195, 241, 255, 0.36);
+    box-shadow:
+      0 22px 64px rgba(4, 12, 18, 0.5),
+      0 0 34px rgba(115, 243, 224, var(--cabinet-glow)),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+      inset 0 10px 24px rgba(157, 216, 255, 0.11);
+    padding: 14px;
+  }
+
+  #marquee {
+    border-radius: 14px;
+    background: linear-gradient(90deg, #6cd6fd 0%, #9be6d7 35%, #8be0ff 72%, #6fd2f0 100%);
+    border: 1px solid rgba(255, 255, 255, 0.72);
     text-align: center;
-    min-height: 34px;
+    color: #142836;
+    font-weight: 800;
+    font-size: 15px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+    opacity: var(--marquee-flicker);
+    filter: brightness(calc(0.92 + var(--marquee-flicker) * 0.16));
   }
-  #hud span.count { color: var(--accent); }
+
+  #stageWrap {
+    border-radius: 16px;
+    padding: 12px;
+    background: linear-gradient(180deg, #172734 0%, #0d1a24 100%);
+    border: 2px solid rgba(120, 220, 246, 0.34);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+      inset 0 -12px 24px rgba(0, 0, 0, 0.2);
+  }
+
+  #stage {
+    display: block;
+    background: #152535;
+    border: 3px solid rgba(138, 223, 255, 0.35);
+    border-radius: 10px;
+    width: min(100%, calc((100vh - 280px) * 1.2));
+    max-width: 480px;
+    max-height: 58vh;
+    height: auto;
+    touch-action: none;
+    box-shadow: inset 0 0 24px rgba(104, 201, 237, 0.16);
+  }
+
+  #hud {
+    margin-top: 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(136, 220, 244, 0.34);
+    background: linear-gradient(180deg, #0f1f2b 0%, #0c1922 100%);
+    color: #99b6cd;
+    text-align: center;
+    padding: 9px 10px 10px;
+    font-size: 13px;
+    min-height: 44px;
+  }
+  #hud span.count { color: var(--accent); font-weight: 700; }
   #hud span.out { color: var(--warn); }
   #hud span.msg { color: var(--warn); font-weight: bold; }
-  #message { min-height: 16px; }
+  #message { min-height: 16px; margin-top: 3px; }
+
+  #controls {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    border-radius: 12px;
+    border: 1px solid rgba(136, 220, 244, 0.34);
+    background: linear-gradient(180deg, #0e1b26 0%, #0a151e 100%);
+    padding: 8px;
+  }
+  button {
+    background: linear-gradient(180deg, #294456 0%, #1d3342 100%);
+    color: var(--text);
+    border: 1px solid rgba(151, 219, 246, 0.34);
+    border-radius: 8px;
+    padding: 11px 12px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    touch-action: manipulation;
+    min-width: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  button:hover { background: linear-gradient(180deg, #315267 0%, #224255 100%); }
+  button:active { background: linear-gradient(180deg, #74ead9 0%, #56cbc0 100%); color: #10222d; }
+  button:disabled { opacity: 0.38; cursor: default; }
+  button:disabled:hover { background: linear-gradient(180deg, #294456 0%, #1d3342 100%); }
+  #insert { border-color: rgba(225, 185, 131, 0.5); }
+  #insert:not(:disabled) { color: #f2d0a4; }
+  #sound { color: #b7f7ef; }
+
   #legend {
+    margin-top: 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(136, 220, 244, 0.28);
+    background: linear-gradient(180deg, #0d1a24 0%, #0b1620 100%);
+    padding: 7px 8px;
     font-size: 11px;
-    color: #64707f;
+    color: #70899d;
     display: flex;
-    gap: 18px;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
   }
   .legend-item { display: flex; align-items: center; gap: 6px; }
   .swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+
+  @media (max-width: 520px), (max-height: 700px) {
+    #cabinet { width: min(96vw, 560px); padding: 10px; }
+    #marquee { font-size: 12px; letter-spacing: 0.16em; padding: 8px 8px; }
+    #stage {
+      width: min(100%, calc((100vh - 280px) * 1.2));
+      max-height: 54vh;
+    }
+    #controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #sound { grid-column: span 3; }
+    button { padding: 12px 10px; font-size: 13px; }
+    #legend { gap: 8px; font-size: 10px; }
+  }
+  @media (max-height: 620px) {
+    #legend { display: none; }
+    #stage { max-height: 60vh; }
+    #hud { min-height: 30px; }
+  }
 </style>
 </head>
 <body>
 
-<h1>The Deep Claw</h1>
-<canvas id="stage" width="480" height="400"></canvas>
-<div id="controls">
-  <button id="left">◀ Left</button>
-  <button id="drop">Drop</button>
-  <button id="right">Right ▶</button>
-  <button id="insert" disabled>Insert 🪙</button>
+<div id="bgFX">
+  <div id="bgEyes" aria-hidden="true"></div>
+  <div id="bgTentacles" aria-hidden="true">
+    <span class="bg-tentacle t1"></span>
+    <span class="bg-tentacle t2"></span>
+    <span class="bg-tentacle t3"></span>
+    <span class="bg-tentacle t4"></span>
+    <span class="bg-tentacle t5"></span>
+  </div>
 </div>
-<div id="hud">
-  Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp;
-  Tries: <span class="count" id="tries">5</span> &nbsp;|&nbsp;
-  Tokens: <span class="count" id="tokens">4</span>
-  <div id="message" class="msg"></div>
-</div>
-<div id="legend">
-  <div class="legend-item"><span class="swatch" style="background:#b5854f"></span> Bear — cube, best grip</div>
-  <div class="legend-item"><span class="swatch" style="background:#e8e0d8"></span> Bunny — tall, tippy</div>
-  <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Octopus — round, heavy, slippery</div>
+<div id="cabinet" aria-label="Depth Charge Deluxe cabinet">
+  <div id="marquee">Depth Charge Deluxe</div>
+  <div id="stageWrap">
+    <canvas id="stage" width="480" height="400"></canvas>
+  </div>
+  <div id="hud">
+    Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp;
+    Tries: <span class="count" id="tries">5</span> &nbsp;|&nbsp;
+    Tokens: <span class="count" id="tokens">4</span>
+    <div id="message" class="msg"></div>
+  </div>
+  <div id="controls">
+    <button id="left">◀ Left</button>
+    <button id="drop">Drop</button>
+    <button id="right">Right ▶</button>
+    <button id="insert" disabled>Insert 🪙</button>
+    <button id="sound">Sound: On</button>
+  </div>
+  <div id="legend">
+    <div class="legend-item"><span class="swatch" style="background:#b5854f"></span> Bear — cube, best grip</div>
+    <div class="legend-item"><span class="swatch" style="background:#e8e0d8"></span> Bunny — tall, tippy</div>
+    <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Octopus — round, heavy, slippery</div>
+  </div>
 </div>
 
 <script>
 // ---------------------------------------------------------
-// THE DEEP CLAW — main game (M3.2: token economy + hidden depth + mutation)
+// THE DEEP CLAW — main game (M4 start: second mutation stage + ambience bed)
 // All physics constants + pure gameplay functions come from ClawCore,
 // which is the same module the test suite runs against.
-// M2/M3 rule: nothing announces the corruption. No HUD field for depth,
-// no message, no sound. Tries and tokens ARE shown — that's the surface
-// economy. Depth is the hidden ledger underneath it, and the economy is
-// how it talks back: the machine pays best for the thing that corrupts
-// fastest, and every token you feed it deepens the well.
+// Depth still never appears in the HUD and never gets a sound sting or
+// pop-up. But M4 begins letting the cabinet itself change register: extra
+// mutation stages at spawn time, darker visuals, and a low ambient bed that
+// shifts only after player interaction unlocks browser audio.
 // ---------------------------------------------------------
 
 const { Engine, World, Bodies, Body, Constraint } = Matter;
-const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = ClawCore;
+const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, ambienceProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = ClawCore;
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
@@ -117,6 +372,9 @@ const countEl = document.getElementById('count');
 const triesEl = document.getElementById('tries');
 const tokensEl = document.getElementById('tokens');
 const messageEl = document.getElementById('message');
+const soundBtn = document.getElementById('sound');
+const bgFx = document.getElementById('bgFX');
+const bgEyes = document.getElementById('bgEyes');
 
 const { W, H, BIN_LEFT, BIN_RIGHT, FLOOR_Y, HOLE_LEFT, HOLE_RIGHT, HOLE_CENTER, ARM_LEN } = CONFIG;
 
@@ -125,6 +383,85 @@ const engine = Engine.create();
 engine.gravity.y = 1;
 const world = engine.world;
 World.add(world, makeStaticWorld(Bodies));
+
+const audioState = {
+  enabled: true,
+  supported: !!(window.AudioContext || window.webkitAudioContext),
+  failed: false,
+  ctx: null,
+  master: null,
+  lowpass: null,
+  humA: null,
+  humB: null,
+  humGainA: null,
+  humGainB: null,
+  pulse: null,
+  pulseGain: null,
+  wobble: null,
+  wobbleDepth: null,
+  lastDepth: null,
+  lastPhase: null,
+  lastStep: null,
+};
+
+function bgmPhaseProfile(depth, timeSec) {
+  const phaseDefs = depth >= CONFIG.MUTATION_DEPTH_2
+    ? {
+      phase: 'eerie',
+      notes: [174.61, 185.0, 196.0, 207.65],
+      noteRate: 0.58,
+      leadType: 'sine',
+      harmonyType: 'square',
+      pulseType: 'triangle',
+      harmonyMul: 0.5,
+      pulseMul: 1.5,
+      detuneCents: 18,
+      gainLeadMul: 0.95,
+      gainHarmonyMul: 0.52,
+      gainPulseMul: 0.3,
+      lowpassBias: -320,
+      masterMul: 1.9,
+    }
+    : depth >= CONFIG.MUTATION_DEPTH_MID
+      ? {
+        phase: 'dark',
+        notes: [220.0, 261.63, 311.13, 369.99],
+        noteRate: 0.82,
+        leadType: 'triangle',
+        harmonyType: 'sawtooth',
+        pulseType: 'sine',
+        harmonyMul: 0.75,
+        pulseMul: 2,
+        detuneCents: 7,
+        gainLeadMul: 0.82,
+        gainHarmonyMul: 0.46,
+        gainPulseMul: 0.2,
+        lowpassBias: -120,
+        masterMul: 1.72,
+      }
+      : {
+        phase: 'light',
+        notes: [261.63, 329.63, 392.0, 523.25],
+        noteRate: 1.05,
+        leadType: 'triangle',
+        harmonyType: 'sine',
+        pulseType: 'triangle',
+        harmonyMul: 0.5,
+        pulseMul: 2,
+        detuneCents: 2,
+        gainLeadMul: 0.7,
+        gainHarmonyMul: 0.34,
+        gainPulseMul: 0.13,
+        lowpassBias: 220,
+        masterMul: 1.55,
+      };
+
+  const step = Math.floor(timeSec * phaseDefs.noteRate) % phaseDefs.notes.length;
+  const leadHz = phaseDefs.notes[step];
+  const harmonyHz = phaseDefs.notes[(step + 2) % phaseDefs.notes.length] * phaseDefs.harmonyMul;
+  const pulseHz = phaseDefs.notes[(step + 1) % phaseDefs.notes.length] * phaseDefs.pulseMul;
+  return { ...phaseDefs, step, leadHz, harmonyHz, pulseHz };
+}
 
 // --- Economy + hidden depth ---
 // econ.depth is hidden — never in the HUD, never in a message. It only
@@ -135,13 +472,80 @@ const econ = {
   triesLeft: CONFIG.TRIES_PER_TOKEN,
   depth: 0,
 };
+let lastBackdropKey = '';
+const eyeField = {
+  nodes: [],
+  nextShuffleAt: 0,
+};
+
+function randBetween(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function initBackgroundEyes() {
+  if (!bgEyes || eyeField.nodes.length > 0) return;
+  const poolSize = 12;
+  for (let i = 0; i < poolSize; i++) {
+    const eye = document.createElement('span');
+    eye.className = 'bg-eye';
+    bgEyes.appendChild(eye);
+    eyeField.nodes.push(eye);
+  }
+}
+
+function shuffleBackgroundEyes(horror, timeSec) {
+  if (!bgEyes || eyeField.nodes.length === 0) return;
+  if (timeSec < eyeField.nextShuffleAt) return;
+
+  const maxVisible = Math.max(1, Math.floor(1 + horror * 9));
+  const fadeOutChance = 0.22 + horror * 0.34;
+  const appearChance = 0.2 + horror * 0.72;
+  let visibleNow = eyeField.nodes.reduce((n, eye) => n + (eye.classList.contains('active') ? 1 : 0), 0);
+
+  for (let i = 0; i < eyeField.nodes.length; i++) {
+    const eye = eyeField.nodes[i];
+    const reappearAt = Number(eye.dataset.reappearAt || '0');
+
+    if (eye.classList.contains('active')) {
+      if (Math.random() < fadeOutChance) {
+        eye.classList.remove('active');
+        eye.dataset.reappearAt = (timeSec + randBetween(0.16, 1.2 - horror * 0.6)).toFixed(2);
+        visibleNow = Math.max(0, visibleNow - 1);
+      }
+      continue;
+    }
+
+    if (visibleNow >= maxVisible || timeSec < reappearAt || Math.random() > appearChance) {
+      continue;
+    }
+
+    const x = randBetween(8, 92);
+    const y = randBetween(8, 88);
+    const w = randBetween(24, 66);
+    const h = w * randBetween(0.5, 0.72);
+    const scale = randBetween(0.74, 1.42 + horror * 0.38);
+    const eyeOpacity = Math.min(0.98, (0.04 + Math.random() * 0.11) * (0.24 + horror * 1.9));
+
+    eye.style.left = `${x.toFixed(2)}%`;
+    eye.style.top = `${y.toFixed(2)}%`;
+    eye.style.width = `${w.toFixed(1)}px`;
+    eye.style.height = `${h.toFixed(1)}px`;
+    eye.style.setProperty('--eye-s', scale.toFixed(3));
+    eye.style.setProperty('--eye-o', eyeOpacity.toFixed(3));
+    eye.classList.add('active');
+    visibleNow++;
+  }
+
+  // Twinkle cadence: sparse and gentle at low depth, restless at high depth.
+  eyeField.nextShuffleAt = timeSec + randBetween(0.14, Math.max(0.26, 0.88 - horror * 0.54));
+}
 
 // --- Prizes ---
 const ARCHETYPES = makeArchetypes(Bodies);
 let prizes = [];
 function spawnPrize() {
   const archetype = ARCHETYPES[Math.floor(Math.random() * ARCHETYPES.length)];
-  const x = BIN_LEFT + 30 + Math.random() * (HOLE_LEFT - BIN_LEFT - 60);
+  const x = BIN_LEFT + 36 + Math.random() * (HOLE_LEFT - BIN_LEFT - 72);
   const body = archetype.spawn(x, 60);
   body.archetype = archetype;
   body.wrongness = rollWrongness(archetype.key, econ.depth, Math.random);
@@ -150,6 +554,7 @@ function spawnPrize() {
   return body;
 }
 for (let i = 0; i < 5; i++) spawnPrize();
+initBackgroundEyes();
 
 // --- Claw ---
 const claw = {
@@ -204,11 +609,12 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 function bindHold(id, code) {
   const el = document.getElementById(id);
-  el.addEventListener('mousedown', () => keys[code] = true);
+  el.addEventListener('mousedown', () => { keys[code] = true; ensureAmbienceAudio(); });
   el.addEventListener('mouseup', () => keys[code] = false);
   el.addEventListener('mouseleave', () => keys[code] = false);
-  el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; });
-  el.addEventListener('touchend', () => keys[code] = false);
+  el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; ensureAmbienceAudio(); }, { passive: false });
+  el.addEventListener('touchend', (e) => { e.preventDefault(); keys[code] = false; }, { passive: false });
+  el.addEventListener('touchcancel', () => keys[code] = false);
 }
 bindHold('left', 'ArrowLeft');
 bindHold('right', 'ArrowRight');
@@ -216,9 +622,145 @@ const dropBtn = document.getElementById('drop');
 const insertBtn = document.getElementById('insert');
 dropBtn.addEventListener('click', dropOrRelease);
 insertBtn.addEventListener('click', insertTokenAction);
+soundBtn.addEventListener('click', toggleSound);
+
+if (!audioState.supported) {
+  soundBtn.disabled = true;
+  soundBtn.textContent = 'Sound: N/A';
+}
+
+function ensureAmbienceAudio() {
+  if (!audioState.enabled || !audioState.supported || audioState.failed) return;
+
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!audioState.ctx) {
+      const ctx = new AudioCtx();
+      const master = ctx.createGain();
+      const lowpass = ctx.createBiquadFilter();
+      const humA = ctx.createOscillator();
+      const humB = ctx.createOscillator();
+      const humGainA = ctx.createGain();
+      const humGainB = ctx.createGain();
+      const pulse = ctx.createOscillator();
+      const pulseGain = ctx.createGain();
+      const wobble = ctx.createOscillator();
+      const wobbleDepth = ctx.createGain();
+
+      humA.type = 'triangle';
+      humB.type = 'sine';
+      pulse.type = 'triangle';
+      wobble.type = 'sine';
+      lowpass.type = 'lowpass';
+      humGainA.gain.value = 0;
+      humGainB.gain.value = 0;
+      pulseGain.gain.value = 0;
+      master.gain.value = 0;
+      wobbleDepth.gain.value = 0;
+
+      wobble.connect(wobbleDepth);
+      wobbleDepth.connect(humA.frequency);
+      wobbleDepth.connect(humB.frequency);
+      wobbleDepth.connect(pulse.frequency);
+      humA.connect(humGainA);
+      humB.connect(humGainB);
+      pulse.connect(pulseGain);
+      humGainA.connect(lowpass);
+      humGainB.connect(lowpass);
+      pulseGain.connect(lowpass);
+      lowpass.connect(master);
+      master.connect(ctx.destination);
+
+      humA.start();
+      humB.start();
+      pulse.start();
+      wobble.start();
+
+      audioState.ctx = ctx;
+      audioState.master = master;
+      audioState.lowpass = lowpass;
+      audioState.humA = humA;
+      audioState.humB = humB;
+      audioState.humGainA = humGainA;
+      audioState.humGainB = humGainB;
+      audioState.pulse = pulse;
+      audioState.pulseGain = pulseGain;
+      audioState.wobble = wobble;
+      audioState.wobbleDepth = wobbleDepth;
+      audioState.lastDepth = null;
+      audioState.lastPhase = null;
+      audioState.lastStep = null;
+    }
+
+    if (audioState.ctx.state === 'suspended') {
+      audioState.ctx.resume();
+    }
+
+    updateAmbienceAudio(true);
+  } catch (err) {
+    disableAmbienceAudio('Sound: Error');
+    console.warn('Deep Claw ambience audio disabled after init failure.', err);
+  }
+}
+
+function updateAmbienceAudio(force = false) {
+  if (!audioState.ctx || !audioState.enabled || audioState.failed) return;
+
+  try {
+    const now = audioState.ctx.currentTime;
+    const profile = ambienceProfile(econ.depth);
+    const bgm = bgmPhaseProfile(econ.depth, now);
+    if (!force && audioState.lastDepth === econ.depth && audioState.lastPhase === bgm.phase && audioState.lastStep === bgm.step) return;
+
+    if (audioState.humA.type !== bgm.leadType) audioState.humA.type = bgm.leadType;
+    if (audioState.humB.type !== bgm.harmonyType) audioState.humB.type = bgm.harmonyType;
+    if (audioState.pulse.type !== bgm.pulseType) audioState.pulse.type = bgm.pulseType;
+
+    audioState.humA.frequency.setTargetAtTime(bgm.leadHz, now, 0.24);
+    audioState.humB.frequency.setTargetAtTime(bgm.harmonyHz, now, 0.27);
+    audioState.pulse.frequency.setTargetAtTime(bgm.pulseHz, now, 0.18);
+    audioState.wobble.frequency.setTargetAtTime(profile.wobbleHz, now, 0.4);
+    audioState.wobbleDepth.gain.setTargetAtTime(0.8 + profile.detuneHz * 0.35, now, 0.4);
+    audioState.humA.detune.setTargetAtTime(0, now, 0.32);
+    audioState.humB.detune.setTargetAtTime(-bgm.detuneCents, now, 0.34);
+    audioState.pulse.detune.setTargetAtTime(bgm.detuneCents * 0.5, now, 0.34);
+    audioState.lowpass.frequency.setTargetAtTime(Math.max(320, profile.lowpassHz + bgm.lowpassBias), now, 0.4);
+    audioState.humGainA.gain.setTargetAtTime(profile.gain * bgm.gainLeadMul, now, 0.3);
+    audioState.humGainB.gain.setTargetAtTime(profile.gain * bgm.gainHarmonyMul, now, 0.33);
+    audioState.pulseGain.gain.setTargetAtTime(profile.gain * bgm.gainPulseMul, now, 0.21);
+    audioState.master.gain.setTargetAtTime(profile.gain * bgm.masterMul, now, 0.35);
+    audioState.lastDepth = econ.depth;
+    audioState.lastPhase = bgm.phase;
+    audioState.lastStep = bgm.step;
+  } catch (err) {
+    disableAmbienceAudio('Sound: Error');
+    console.warn('Deep Claw ambience audio disabled after update failure.', err);
+  }
+}
+
+function disableAmbienceAudio(label) {
+  audioState.enabled = false;
+  audioState.failed = true;
+  if (soundBtn) {
+    soundBtn.textContent = label;
+    soundBtn.disabled = true;
+  }
+}
+
+function toggleSound() {
+  if (!audioState.supported || audioState.failed) return;
+  audioState.enabled = !audioState.enabled;
+  soundBtn.textContent = audioState.enabled ? 'Sound: On' : 'Sound: Off';
+  if (audioState.enabled) {
+    ensureAmbienceAudio();
+  } else if (audioState.master && audioState.ctx) {
+    audioState.master.gain.setTargetAtTime(0, audioState.ctx.currentTime, 0.15);
+  }
+}
 
 // One button, two meanings: drop when idle, let go when carrying.
 function dropOrRelease() {
+  ensureAmbienceAudio();
   if (claw.state === 'idle') {
     if (econ.triesLeft <= 0) {
       showMessage(econ.tokens > 0 ? 'Machine\'s spent — feed it a token.' : 'Out of tokens.');
@@ -239,6 +781,7 @@ function dropOrRelease() {
 // Feed a token: only when the machine is spent and you have one to give.
 // The insert is an offering — insertToken() deepens the well by one.
 function insertTokenAction() {
+  ensureAmbienceAudio();
   if (claw.state !== 'idle' || econ.triesLeft > 0 || econ.tokens <= 0) return;
   Object.assign(econ, insertToken(econ));
   updateHud();
@@ -249,6 +792,124 @@ function showMessage(text, ms = 1500) {
   messageEl.textContent = text;
   clearTimeout(showMessage._t);
   showMessage._t = setTimeout(() => { messageEl.textContent = ''; }, ms);
+}
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, v));
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+function mixHex(a, b, t) {
+  const [ar, ag, ab] = hexToRgb(a);
+  const [br, bg, bb] = hexToRgb(b);
+  const m = (x, y) => Math.round(x + (y - x) * t);
+  return `rgb(${m(ar, br)}, ${m(ag, bg)}, ${m(ab, bb)})`;
+}
+
+// Depth ramps from "barely odd" sooner and reaches full uncanny slightly
+// ahead of the overt mutation threshold, so the cabinet mood foreshadows it.
+function depthToHorror(depth) {
+  const startDepth = 1.5;
+  const fullDepth = Math.max(startDepth + 1, CONFIG.MUTATION_DEPTH_2 - 1.5);
+  const norm = clamp01((depth - startDepth) / (fullDepth - startDepth));
+  return Math.pow(norm, 0.82);
+}
+
+function updateBackdrop(horror, timeSec) {
+  if (!bgFx) return;
+  const top = mixHex('#fff4db', '#8ebec8', horror);
+  const bottom = mixHex('#d8eeff', '#365d69', horror);
+  const eyeAlpha = Math.max(0, (horror - 0.18) * 1.15);
+  const tentAlpha = Math.max(0, (horror - 0.32) * 1.2);
+
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 0.85 + horror * 2.6);
+  const jitter = 0.5 + 0.5 * Math.sin(timeSec * 12.7 + Math.sin(timeSec * 1.9) * 2.2);
+  const marqueeFlicker = clamp01(0.9 + horror * 0.05 + (0.015 + horror * 0.06) * (jitter - 0.5));
+  const cabinetGlow = clamp01(0.05 + horror * 0.22 + (0.03 + horror * 0.16) * pulse);
+  const driftX = Math.sin(timeSec * 0.23 + 0.7) * (2 + horror * 9);
+  const driftY = Math.cos(timeSec * 0.19 + 1.4) * (1 + horror * 6);
+
+  const key = `${top}|${bottom}|${eyeAlpha.toFixed(3)}|${tentAlpha.toFixed(3)}|${marqueeFlicker.toFixed(3)}|${cabinetGlow.toFixed(3)}|${driftX.toFixed(2)}|${driftY.toFixed(2)}`;
+  if (key === lastBackdropKey) return;
+  lastBackdropKey = key;
+
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--bg-top', top);
+  rootStyle.setProperty('--bg-bottom', bottom);
+  rootStyle.setProperty('--horror', horror.toFixed(3));
+  rootStyle.setProperty('--eye-alpha', eyeAlpha.toFixed(3));
+  rootStyle.setProperty('--tentacle-alpha', tentAlpha.toFixed(3));
+  rootStyle.setProperty('--marquee-flicker', marqueeFlicker.toFixed(3));
+  rootStyle.setProperty('--cabinet-glow', cabinetGlow.toFixed(3));
+  rootStyle.setProperty('--tentacle-drift-x', `${driftX.toFixed(2)}px`);
+  rootStyle.setProperty('--tentacle-drift-y', `${driftY.toFixed(2)}px`);
+  rootStyle.setProperty('--tentacle-sway', `${(Math.sin(timeSec * 0.55) * (1.4 + horror * 8)).toFixed(2)}deg`);
+
+  shuffleBackgroundEyes(horror, timeSec);
+}
+
+function drawDepthTentacleBloom(b) {
+  const growth = clamp01((econ.depth - CONFIG.MUTATION_DEPTH_MID + 1) / (CONFIG.MUTATION_DEPTH_2 + 5));
+  if (growth <= 0) return;
+
+  const count = 1 + Math.floor(growth * 3);
+  const baseLen = 7 + growth * 16;
+  const baseWidth = 1.2 + growth * 2.1;
+  const baseAlpha = 0.18 + growth * 0.42;
+
+  ctx.strokeStyle = `rgba(86, 49, 103, ${baseAlpha.toFixed(3)})`;
+  ctx.fillStyle = `rgba(164, 108, 186, ${(baseAlpha * 0.65).toFixed(3)})`;
+
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    const anchorX = side * (7 + i * 2.4);
+    const anchorY = 8 + i * 2.2;
+    const len = baseLen * (0.72 + i * 0.17);
+    const curl = side * (5 + growth * 10 + i * 1.6);
+
+    ctx.lineWidth = baseWidth + i * 0.52;
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.quadraticCurveTo(anchorX + curl * 0.66, anchorY + len * 0.38, anchorX + curl, anchorY + len);
+    ctx.stroke();
+
+    // Tiny sucker-like tip for a more organic look.
+    ctx.beginPath();
+    ctx.arc(anchorX + curl, anchorY + len, 1 + growth * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.lineWidth = 1;
+}
+
+function drawDepthArtifacts(horror, amb, timeSec) {
+  if (horror <= 0.08) return;
+
+  const tentacleOpacity = (0.08 + horror * 0.26) * amb;
+
+  // Tentacles creep from the lower edges toward the playfield center.
+  if (horror > 0.3) {
+    const swayL = Math.sin(timeSec * 0.72) * (2 + horror * 7);
+    const swayR = Math.cos(timeSec * 0.61 + 1.2) * (2 + horror * 7);
+    const riseL = Math.cos(timeSec * 0.38 + 0.6) * (1 + horror * 3);
+    const riseR = Math.sin(timeSec * 0.35 + 2.0) * (1 + horror * 3);
+    ctx.strokeStyle = `rgba(34, 91, 94, ${tentacleOpacity})`;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(42 + swayL * 0.35, H - 8 + riseL * 0.4);
+    ctx.quadraticCurveTo(78 + swayL, H - 58 + riseL * 0.8, 120 + swayL * 1.25, H - 82 + riseL * 1.1);
+    ctx.quadraticCurveTo(155 + swayL * 0.95, H - 104 + riseL * 1.25, 180 + swayL * 0.6, H - 132 + riseL * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(W - 36 + swayR * 0.35, H - 8 + riseR * 0.4);
+    ctx.quadraticCurveTo(W - 76 + swayR, H - 56 + riseR * 0.9, W - 126 + swayR * 1.2, H - 76 + riseR * 1.1);
+    ctx.quadraticCurveTo(W - 166 + swayR * 0.95, H - 96 + riseR * 1.3, W - 210 + swayR * 0.65, H - 128 + riseR * 1.55);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
 }
 
 // --- Grab / slip / release ---
@@ -387,41 +1048,65 @@ function drawBear(b) {
   ctx.translate(b.position.x, b.position.y);
   ctx.rotate(b.angle);
   ctx.fillStyle = '#9a6f3f';
-  ctx.beginPath(); ctx.arc(-10, -13, 6, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(10, -13, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-11, -15, 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(11, -15, 6.5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#b5854f';
-  ctx.beginPath(); ctx.roundRect(-15, -15, 30, 30, 6); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-17, -17, 34, 34, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.stroke();
   ctx.fillStyle = '#d9b98c';
-  ctx.beginPath(); ctx.ellipse(0, 5, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 6, 9, 6.8, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#3a2a18';
-  ctx.beginPath(); ctx.arc(0, 3, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 3.5, 2.4, 0, Math.PI * 2); ctx.fill();
 
-  // Button eyes with a glint — unless one came back wrong.
-  ctx.beginPath(); ctx.arc(-6, -4, 2, 0, Math.PI * 2); ctx.fill();
-  if (b.wrongness === 'eye') {
-    ctx.fillStyle = '#000';
-    ctx.beginPath(); ctx.arc(6, -4, 2.4, 0, Math.PI * 2); ctx.fill();
-  } else {
-    ctx.beginPath(); ctx.arc(6, -4, 2, 0, Math.PI * 2); ctx.fill();
-  }
+  // Button eyes with a glint.
+  ctx.beginPath(); ctx.arc(-7, -4.5, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(7, -4.5, 2.2, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  ctx.beginPath(); ctx.arc(-6.7, -4.7, 0.6, 0, Math.PI * 2); ctx.fill();
-  if (b.wrongness !== 'eye') {
-    ctx.beginPath(); ctx.arc(5.3, -4.7, 0.6, 0, Math.PI * 2); ctx.fill();
-  }
+  ctx.beginPath(); ctx.arc(-7.8, -5.3, 0.7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6.1, -5.3, 0.7, 0, Math.PI * 2); ctx.fill();
 
+  // Mild wrongness stage (bear only): visible enough to register, still
+  // plausibly deniable at a glance.
   ctx.strokeStyle = 'rgba(58,42,24,0.5)';
   ctx.setLineDash([2, 2]);
   ctx.beginPath();
-  if (b.wrongness === 'seam') {
-    // The stitch seam runs across the face now. It always did, surely.
-    ctx.moveTo(-13, -8); ctx.lineTo(13, -7);
-  } else {
-    ctx.moveTo(0, 8); ctx.lineTo(0, 14);
-  }
+  ctx.moveTo(0, 9); ctx.lineTo(0, 16);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  if (b.wrongness === 'budEye') {
+    ctx.fillStyle = '#f0e2cf';
+    ctx.beginPath(); ctx.arc(0, -12, 2.1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.stroke();
+    ctx.fillStyle = '#150d06';
+    ctx.beginPath(); ctx.arc(0, -12, 1.15, 0, Math.PI * 2); ctx.fill();
+  } else if (b.wrongness === 'tendril') {
+    ctx.strokeStyle = '#5a3a26';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(11, 3);
+    ctx.quadraticCurveTo(18, 8, 13, 15);
+    ctx.quadraticCurveTo(10, 20, 15, 25);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '#4b2c1d';
+    ctx.beginPath(); ctx.arc(15, 25, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else if (b.wrongness === 'warp') {
+    ctx.fillStyle = '#d9b98c';
+    ctx.beginPath(); ctx.ellipse(2.8, 6.4, 10.2, 7.1, 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1b120b';
+    ctx.beginPath();
+    ctx.moveTo(-1, 5.5);
+    ctx.quadraticCurveTo(3.5, 13.5, 11, 7.5);
+    ctx.quadraticCurveTo(3.5, 15.5, -2.5, 8.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  drawDepthTentacleBloom(b);
+  drawMidWrongness(b);
+  drawOvertWrongness(b);
   ctx.restore();
 }
 
@@ -430,18 +1115,21 @@ function drawBunny(b) {
   ctx.translate(b.position.x, b.position.y);
   ctx.rotate(b.angle);
   ctx.fillStyle = '#d6ccc2';
-  ctx.beginPath(); ctx.ellipse(-9, -14, 4.5, 11, -0.35, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(9, -14, 4.5, 11, 0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-10, -17, 4.8, 13, -0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(10, -17, 4.8, 13, 0.35, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#e8e0d8';
-  ctx.beginPath(); ctx.roundRect(-12, -18, 24, 36, 8); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-14, -21, 28, 42, 9); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.stroke();
   ctx.fillStyle = '#f5f0ea';
-  ctx.beginPath(); ctx.ellipse(0, 8, 7, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 9.5, 8, 9, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#5a4f45';
-  ctx.beginPath(); ctx.arc(-5, -8, 1.8, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(5, -8, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-5.5, -9, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5.5, -9, 2, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#d99a9a';
-  ctx.beginPath(); ctx.arc(0, -4, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -4.5, 2, 0, Math.PI * 2); ctx.fill();
+  drawDepthTentacleBloom(b);
+  drawMidWrongness(b);
+  drawOvertWrongness(b);
   ctx.restore();
 }
 
@@ -450,24 +1138,117 @@ function drawOctopus(b) {
   ctx.translate(b.position.x, b.position.y);
   ctx.rotate(b.angle);
   ctx.fillStyle = '#9b5de5';
-  ctx.beginPath(); ctx.arc(0, -2, 15, Math.PI, 0);
+  ctx.beginPath(); ctx.arc(0, -2, 17, Math.PI, 0);
   const scallops = 5;
   for (let i = 0; i <= scallops; i++) {
     const t = i / scallops;
-    const x1 = 15 - t * 30;
-    ctx.quadraticCurveTo(x1 + 3, 15, x1, 12);
+    const x1 = 17 - t * 34;
+    ctx.quadraticCurveTo(x1 + 3, 17, x1, 14);
   }
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
   // Deliberately mismatched eyes — the Act 1 "slightly wrong" plush.
   ctx.fillStyle = '#f2ecf9';
-  ctx.beginPath(); ctx.arc(-6, -4, 4.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(6, -4, 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-6.8, -4.5, 4.9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6.8, -4.5, 3.6, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#241534';
-  ctx.beginPath(); ctx.arc(-6, -4, 2.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(6, -4, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-6.8, -4.5, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6.8, -4.5, 1.7, 0, Math.PI * 2); ctx.fill();
+  drawDepthTentacleBloom(b);
+  drawMidWrongness(b);
+  drawOvertWrongness(b);
   ctx.restore();
+}
+
+function drawMidWrongness(b) {
+  if (b.wrongness === 'crownEye') {
+    ctx.fillStyle = '#f0e2cf';
+    ctx.beginPath(); ctx.arc(4, -11.5, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.stroke();
+    ctx.fillStyle = '#120b05';
+    ctx.beginPath(); ctx.arc(4, -11.5, 1.3, 0, Math.PI * 2); ctx.fill();
+  } else if (b.wrongness === 'splitSmile') {
+    ctx.strokeStyle = '#28160d';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-5, 8);
+    ctx.quadraticCurveTo(2, 15, 9, 8);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1.5, 2);
+    ctx.lineTo(4.5, 12.5);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  } else if (b.wrongness === 'forkEar') {
+    ctx.strokeStyle = '#8f8378';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(9, -24);
+    ctx.lineTo(9, -6);
+    ctx.moveTo(9, -24);
+    ctx.lineTo(5.5, -16);
+    ctx.moveTo(9, -24);
+    ctx.lineTo(12.5, -16);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  } else if (b.wrongness === 'gashMouth') {
+    ctx.strokeStyle = '#5a2f34';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-6, -2);
+    ctx.quadraticCurveTo(0, 2, 7, -1);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  } else if (b.wrongness === 'ringEye') {
+    ctx.strokeStyle = '#140b22';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath(); ctx.arc(-6, -4, 6.1, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1;
+  } else if (b.wrongness === 'hookArm') {
+    ctx.strokeStyle = '#6f44a3';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(11, 9);
+    ctx.quadraticCurveTo(19, 18, 17, 27);
+    ctx.quadraticCurveTo(15, 34, 8, 30);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+}
+
+// Overt wrongness (M3.3): drawn on top of any archetype once a prize rolls
+// into the undeniable stage (depth >= MUTATION_DEPTH_2). Shared across all
+// three plushies — the mutation doesn't care what it used to be.
+function drawOvertWrongness(b) {
+  if (b.wrongness === 'extraEye') {
+    ctx.fillStyle = '#f2ecf9';
+    ctx.beginPath(); ctx.arc(0, -12, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
+    ctx.fillStyle = '#1a0a24';
+    ctx.beginPath(); ctx.arc(0, -12, 1.6, 0, Math.PI * 2); ctx.fill();
+  } else if (b.wrongness === 'tentacle') {
+    ctx.strokeStyle = '#5c3a68';
+    ctx.fillStyle = '#5c3a68';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(11, 4);
+    ctx.quadraticCurveTo(21, 8, 17, 19);
+    ctx.quadraticCurveTo(13, 27, 19, 31);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(19, 31, 2.4, 0, Math.PI * 2); ctx.fill();
+  } else if (b.wrongness === 'maw') {
+    ctx.fillStyle = '#0c0408';
+    ctx.beginPath();
+    ctx.moveTo(-9, 5);
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      ctx.lineTo(-9 + t * 18, 5 + (i % 2 === 0 ? 5 : 10));
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 const PLUSH_DRAWERS = { bear: drawBear, bunny: drawBunny, octopus: drawOctopus };
@@ -497,10 +1278,14 @@ function drawArm(sx, sy, angle, mirror) {
 
 function draw() {
   ctx.clearRect(0, 0, W, H);
+  updateAmbienceAudio();
 
   // Ambience: background surfaces dim with depth. ~2.5% per level —
   // invisible frame to frame, undeniable in a start-vs-now screenshot.
   const amb = ambienceScale(econ.depth);
+  const timeSec = performance.now() * 0.001;
+  const horror = depthToHorror(econ.depth);
+  updateBackdrop(horror, timeSec);
   canvas.style.background = shadeColor('#161d26', amb);
 
   ctx.fillStyle = shadeColor('#12181f', amb);
@@ -509,13 +1294,34 @@ function draw() {
   ctx.fillStyle = shadeColor('#3a4453', amb);
   ctx.fillRect(20, 34, W - 40, 5);
 
+  drawDepthArtifacts(horror, amb, timeSec);
+
   ctx.fillStyle = shadeColor('#232c37', amb);
   ctx.fillRect(BIN_LEFT, FLOOR_Y, HOLE_LEFT - BIN_LEFT, 20);
   ctx.fillRect(HOLE_RIGHT, FLOOR_Y, BIN_RIGHT - HOLE_RIGHT, 20);
-  ctx.fillStyle = '#080b0f';
-  ctx.fillRect(HOLE_LEFT, FLOOR_Y, HOLE_RIGHT - HOLE_LEFT, 20);
-  ctx.strokeStyle = '#4fd1c5';
-  ctx.strokeRect(HOLE_LEFT, FLOOR_Y, HOLE_RIGHT - HOLE_LEFT, 3);
+  const holeWidth = HOLE_RIGHT - HOLE_LEFT;
+  ctx.fillStyle = 'rgba(79,209,197,0.14)';
+  ctx.fillRect(HOLE_LEFT - 6, FLOOR_Y - 14, holeWidth + 12, 34);
+  ctx.fillStyle = '#05070a';
+  ctx.fillRect(HOLE_LEFT, FLOOR_Y - 3, holeWidth, 23);
+  ctx.strokeStyle = '#7be7de';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(HOLE_LEFT - 1, FLOOR_Y - 4, holeWidth + 2, 25);
+  ctx.lineWidth = 1;
+  ctx.fillStyle = 'rgba(79,209,197,0.38)';
+  for (let i = 0; i < 3; i++) {
+    const cx = HOLE_LEFT + holeWidth * (0.2 + i * 0.3);
+    ctx.beginPath();
+    ctx.moveTo(cx - 7, FLOOR_Y - 12);
+    ctx.lineTo(cx, FLOOR_Y - 2);
+    ctx.lineTo(cx + 7, FLOOR_Y - 12);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(123,231,222,0.78)';
+  ctx.font = '10px Courier New';
+  ctx.textAlign = 'center';
+  ctx.fillText('DROP HERE', HOLE_CENTER, FLOOR_Y - 18);
   ctx.fillStyle = '#3a4453';
   ctx.fillRect(HOLE_LEFT - 8, FLOOR_Y - 24, 8, 24);
 
