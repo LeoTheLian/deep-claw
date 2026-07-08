@@ -50,6 +50,10 @@
   }
   button:hover { background: #2c3644; }
   button:active { background: var(--accent); color: #0d1117; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button:disabled:hover { background: #232c37; }
+  #insert { border-color: #4a3a2a; }
+  #insert:not(:disabled) { border-color: #b5854f; color: #d9b98c; }
   #hud {
     font-size: 13px;
     color: #8a97a8;
@@ -57,6 +61,7 @@
     min-height: 34px;
   }
   #hud span.count { color: var(--accent); }
+  #hud span.out { color: var(--warn); }
   #hud span.msg { color: var(--warn); font-weight: bold; }
   #message { min-height: 16px; }
   #legend {
@@ -77,9 +82,12 @@
   <button id="left">◀ Left</button>
   <button id="drop">Drop</button>
   <button id="right">Right ▶</button>
+  <button id="insert" disabled>Insert 🪙</button>
 </div>
 <div id="hud">
-  Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp; Attempts: <span class="count" id="attempts">0</span>
+  Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp;
+  Tries: <span class="count" id="tries">5</span> &nbsp;|&nbsp;
+  Tokens: <span class="count" id="tokens">4</span>
   <div id="message" class="msg"></div>
 </div>
 <div id="legend">
@@ -90,21 +98,24 @@
 
 <script>
 // ---------------------------------------------------------
-// THE DEEP CLAW — main game (M2+M3: hidden depth, first mutation)
+// THE DEEP CLAW — main game (M3.2: token economy + hidden depth + mutation)
 // All physics constants + pure gameplay functions come from ClawCore,
 // which is the same module the test suite runs against.
-// M2/M3 rule: nothing announces the change. No HUD field, no message,
-// no sound. If you're reading this to check whether the bears really
-// did look different — yes. They did.
+// M2/M3 rule: nothing announces the corruption. No HUD field for depth,
+// no message, no sound. Tries and tokens ARE shown — that's the surface
+// economy. Depth is the hidden ledger underneath it, and the economy is
+// how it talks back: the machine pays best for the thing that corrupts
+// fastest, and every token you feed it deepens the well.
 // ---------------------------------------------------------
 
 const { Engine, World, Bodies, Body, Constraint } = Matter;
-const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, makeArchetypes, makeStaticWorld } = ClawCore;
+const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = ClawCore;
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const countEl = document.getElementById('count');
-const attemptsEl = document.getElementById('attempts');
+const triesEl = document.getElementById('tries');
+const tokensEl = document.getElementById('tokens');
 const messageEl = document.getElementById('message');
 
 const { W, H, BIN_LEFT, BIN_RIGHT, FLOOR_Y, HOLE_LEFT, HOLE_RIGHT, HOLE_CENTER, ARM_LEN } = CONFIG;
@@ -115,10 +126,17 @@ engine.gravity.y = 1;
 const world = engine.world;
 World.add(world, makeStaticWorld(Bodies));
 
+// --- Economy + hidden depth ---
+// econ.depth is hidden — never in the HUD, never in a message. It only
+// leaks out through what spawns and how dark it gets. econ.tokens and
+// econ.triesLeft ARE shown; they're the visible surface the depth drives.
+const econ = {
+  tokens: CONFIG.START_TOKENS,
+  triesLeft: CONFIG.TRIES_PER_TOKEN,
+  depth: 0,
+};
+
 // --- Prizes ---
-// depth: hidden. Not in the HUD, not in a message, nowhere the player can
-// read it. It only leaks out through what spawns and how dark it gets.
-let depth = 0;
 const ARCHETYPES = makeArchetypes(Bodies);
 let prizes = [];
 function spawnPrize() {
@@ -126,7 +144,7 @@ function spawnPrize() {
   const x = BIN_LEFT + 30 + Math.random() * (HOLE_LEFT - BIN_LEFT - 60);
   const body = archetype.spawn(x, 60);
   body.archetype = archetype;
-  body.wrongness = rollWrongness(archetype.key, depth, Math.random);
+  body.wrongness = rollWrongness(archetype.key, econ.depth, Math.random);
   World.add(world, body);
   prizes.push(body);
   return body;
@@ -163,13 +181,24 @@ function updateArmPose() {
 }
 
 let prizesCaught = 0;
-let attempts = 0;
+
+// --- HUD ---
+function updateHud() {
+  countEl.textContent = prizesCaught;
+  triesEl.textContent = econ.triesLeft;
+  tokensEl.textContent = econ.tokens;
+  const spent = econ.triesLeft <= 0;
+  triesEl.classList.toggle('out', spent);
+  tokensEl.classList.toggle('out', spent && econ.tokens <= 0);
+  insertBtn.disabled = !(spent && econ.tokens > 0);
+}
 
 // --- Input ---
 const keys = {};
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') dropOrRelease();
+  if (e.code === 'Enter') insertTokenAction();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -184,21 +213,36 @@ function bindHold(id, code) {
 bindHold('left', 'ArrowLeft');
 bindHold('right', 'ArrowRight');
 const dropBtn = document.getElementById('drop');
+const insertBtn = document.getElementById('insert');
 dropBtn.addEventListener('click', dropOrRelease);
+insertBtn.addEventListener('click', insertTokenAction);
 
 // One button, two meanings: drop when idle, let go when carrying.
 function dropOrRelease() {
   if (claw.state === 'idle') {
+    if (econ.triesLeft <= 0) {
+      showMessage(econ.tokens > 0 ? 'Machine\'s spent — feed it a token.' : 'Out of tokens.');
+      return;
+    }
+    Object.assign(econ, spendTry(econ)); // a drop costs a try
+    updateHud();
     claw.state = 'dropping';
     claw.grabChecked = false;
-    attempts++;
-    attemptsEl.textContent = attempts;
     messageEl.textContent = '';
   } else if (claw.state === 'carrying') {
     claw.state = 'releasing';
     claw.releaseTimer = 50;
     releaseGrip();
   }
+}
+
+// Feed a token: only when the machine is spent and you have one to give.
+// The insert is an offering — insertToken() deepens the well by one.
+function insertTokenAction() {
+  if (claw.state !== 'idle' || econ.triesLeft > 0 || econ.tokens <= 0) return;
+  Object.assign(econ, insertToken(econ));
+  updateHud();
+  showMessage('The machine swallows the token.', 1400);
 }
 
 function showMessage(text, ms = 1500) {
@@ -322,9 +366,14 @@ function update() {
     const p = prizes[i];
     if (p.position.y > H + 30) {
       prizesCaught++;
-      depth += depthGain(p.archetype.key);
-      countEl.textContent = prizesCaught;
-      if (claw.grabbedBody !== p) showMessage(`${p.archetype.key} in the chute!`, 1200);
+      const tokensBefore = econ.tokens;
+      Object.assign(econ, applyCatch(econ, p.archetype.key)); // +depth, maybe +token
+      updateHud();
+      if (econ.tokens > tokensBefore) {
+        showMessage(`${p.archetype.key} in the chute — a token clatters back.`, 1600);
+      } else if (claw.grabbedBody !== p) {
+        showMessage(`${p.archetype.key} in the chute!`, 1200);
+      }
       World.remove(world, p);
       prizes.splice(i, 1);
       spawnPrize();
@@ -451,7 +500,7 @@ function draw() {
 
   // Ambience: background surfaces dim with depth. ~2.5% per level —
   // invisible frame to frame, undeniable in a start-vs-now screenshot.
-  const amb = ambienceScale(depth);
+  const amb = ambienceScale(econ.depth);
   canvas.style.background = shadeColor('#161d26', amb);
 
   ctx.fillStyle = shadeColor('#12181f', amb);
@@ -499,6 +548,7 @@ function loop() {
   draw();
 }
 
+updateHud();
 loop();
 </script>
 

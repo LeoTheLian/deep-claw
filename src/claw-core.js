@@ -45,6 +45,15 @@
     MUTATION_DEPTH: 5,       // newly spawned bears arrive wrong at/after this
     AMBIENCE_STEP: 0.025,    // background darkens 2.5% per depth level...
     AMBIENCE_FLOOR: 0.55,    // ...but never below this — dim, not black
+
+    // --- M3.2: token economy ---
+    // A closed loop: you pay to descend, descending pays you back, and the
+    // only exit is refusing the money. Inserting is an offering (+depth);
+    // the octopus — the ×2 "of the deep" prize — is the one that pays.
+    TRIES_PER_TOKEN: 5,
+    START_TOKENS: 4,
+    INSERT_DEPTH: 1,           // each token you feed it deepens the well by one
+    REFUND: { octopus: 1 },    // the machine bribes you toward the deep
   };
 
   // Canvas/Matter coords: y is DOWN, positive rotation is CLOCKWISE.
@@ -110,6 +119,45 @@
     return Math.max(CONFIG.AMBIENCE_FLOOR, 1 - CONFIG.AMBIENCE_STEP * depth);
   }
 
+  // --- Token economy (pure transitions over { tokens, triesLeft, depth }) ---
+  // State is a plain object so the game and the tests drive the exact same
+  // rules. None of these mutate their argument.
+
+  // Tokens refunded for landing this archetype in the chute. Only the
+  // octopus pays — the thing that corrupts fastest is the thing the machine
+  // rewards. You fund your own descent; greed is the cult mechanic.
+  function tokenRefund(archetypeKey) {
+    return CONFIG.REFUND[archetypeKey] || 0;
+  }
+
+  // Spend one try to drop the claw. No-op when the machine is spent —
+  // that's the moment you have to decide whether to feed it another token.
+  function spendTry(state) {
+    if (state.triesLeft <= 0) return state;
+    return { tokens: state.tokens, triesLeft: state.triesLeft - 1, depth: state.depth };
+  }
+
+  // Feed a stash token in: reload the tries and deepen the well by one.
+  // No-op on an empty stash (nothing to insert, no free depth).
+  function insertToken(state) {
+    if (state.tokens <= 0) return state;
+    return {
+      tokens: state.tokens - 1,
+      triesLeft: CONFIG.TRIES_PER_TOKEN,
+      depth: state.depth + CONFIG.INSERT_DEPTH,
+    };
+  }
+
+  // A prize reaching the chute: deepen (weighted) and maybe get paid back.
+  // Tries are untouched — catching doesn't cost a try, dropping did.
+  function applyCatch(state, archetypeKey) {
+    return {
+      tokens: state.tokens + tokenRefund(archetypeKey),
+      triesLeft: state.triesLeft,
+      depth: state.depth + depthGain(archetypeKey),
+    };
+  }
+
   // Multiply a #rrggbb color's channels by scale (0..1).
   function shadeColor(hex, scale) {
     const n = parseInt(hex.slice(1), 16);
@@ -149,5 +197,5 @@
     ];
   }
 
-  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, makeArchetypes, makeStaticWorld };
+  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld };
 });

@@ -2,7 +2,15 @@
 *(working title — bikeshed later, not now)*
 
 Last updated: 2026-07-07
-Status: **M3.1 complete — manual carry + hidden depth + first mutation. Next: playtest the reveal; token/credit economy under design (see §6). Then M4.**
+Status: **M3.2 complete — token economy on top of manual carry + hidden depth + first mutation. Next: playtest the whole loop, then M4.**
+
+### Implementation note (M3.2 — the funding loop)
+Wired the token economy the design sketch (§6) landed on — options 1+2+3 stacked into one closed loop, and the loop is the point: **you pay to descend, descending pays you back, and the only exit is refusing the money.**
+- **A token buys 5 tries.** A "try" is spent on each drop (`spendTry`). Start loaded (5 tries) with a stash of 4. The old "Attempts" HUD field is gone; the HUD now shows **Tries** and **Tokens**.
+- **Inserting a token is an offering** (`insertToken`): when the machine is spent (0 tries), the **Insert 🪙** button/Enter feeds a stash token, reloads to 5 tries, and adds **+1 depth**. So depth = weighted catches **+** tokens fed. The pre-loaded starting token is a freebie — only inserts from your stash count as offerings.
+- **The machine pays for the deep** (`applyCatch` + `tokenRefund`): landing an **octopus** in the chute refunds a token *and* is already worth ×2 depth. The thing that corrupts you fastest is the thing the machine rewards — greed is the cult mechanic, and a claw machine that gets *generous* is wrong in a way players feel before they can name it.
+- **Running dry is the walk-away point.** 0 tries + 0 tokens = the machine goes dormant; drops just print "Out of tokens." This is deliberately a dead stop (reload to reset for now) — it's the decision hook M6's endings need. No auto-restart on purpose.
+- All economy rules are pure transitions over `{ tokens, triesLeft, depth }` in `claw-core.js` (`spendTry`, `insertToken`, `applyCatch`, `tokenRefund`); TEST E locks the loop, including that an octopus round-trip refills the token you fed it while leaving the well 3 deeper.
 
 ### Implementation note (M3.1 — manual carry)
 The auto-return was doing the most dramatic part of the game *for* the player. Now, after the claw rises with a prize, the player steers it themselves (state `carrying`) and presses Drop/Space again to open the jaws (button relabels to **Release** while loaded). The slip clock keeps ticking during the whole carry, so slip odds scale with how long you take — the Monte Carlo numbers in TEST C are now the *best case* for a direct carry. Release anywhere: over the chute it scores; over the bin it just falls back (real-machine behavior, and the knock-in exploit still works). A slip mid-carry drops the claw back to `idle` where it stands.

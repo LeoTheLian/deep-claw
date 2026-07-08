@@ -6,7 +6,7 @@
 
 const Matter = require('matter-js');
 const { Engine, World, Bodies, Constraint } = Matter;
-const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
+const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
 
 const { W, H, BIN_LEFT, FLOOR_Y, HOLE_CENTER, HOLE_LEFT, ARM_LEN } = CONFIG;
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -188,6 +188,49 @@ console.log('\n=== TEST D: hidden depth + first mutation (M2/M3) ===');
   check('shadeColor at scale 1 is identity', shadeColor('#12181f', 1) === '#12181f');
   check('shadeColor halves channels', shadeColor('#204080', 0.5) === '#102040');
   check('shadeColor pads small channels', shadeColor('#0a0a0a', 0.5) === '#050505');
+}
+
+// =========================================================
+console.log('\n=== TEST E: token economy (M3.2) ===');
+{
+  // Pure functions never mutate their input.
+  const s0 = { tokens: 4, triesLeft: 5, depth: 2 };
+  spendTry(s0); insertToken(s0); applyCatch(s0, 'octopus');
+  check('transitions are pure (input untouched)', s0.tokens === 4 && s0.triesLeft === 5 && s0.depth === 2);
+
+  check('a token buys 5 tries', CONFIG.TRIES_PER_TOKEN === 5);
+  check('octopus refunds a token', tokenRefund('octopus') === 1);
+  check('bear/bunny refund nothing', tokenRefund('bear') === 0 && tokenRefund('bunny') === 0);
+
+  // spendTry: a drop costs exactly one try, nothing else.
+  const s1 = spendTry({ tokens: 4, triesLeft: 5, depth: 0 });
+  check('spending a try decrements tries only', s1.triesLeft === 4 && s1.tokens === 4 && s1.depth === 0);
+  const spent = spendTry(spendTry({ tokens: 4, triesLeft: 1, depth: 0 }));
+  check('a spent machine gives no negative tries', spent.triesLeft === 0);
+
+  // insertToken: the offering — reload tries, spend a stash token, +1 depth.
+  const ins = insertToken({ tokens: 4, triesLeft: 0, depth: 3 });
+  check('insert reloads to 5 tries', ins.triesLeft === 5);
+  check('insert spends a stash token', ins.tokens === 3);
+  check('insert is an offering (+1 depth)', ins.depth === 4);
+  const dry = insertToken({ tokens: 0, triesLeft: 0, depth: 9 });
+  check('empty stash cannot insert (no free tries, no free depth)', dry.triesLeft === 0 && dry.depth === 9 && dry.tokens === 0);
+
+  // applyCatch: the payout — deepen (weighted), maybe get paid, tries untouched.
+  const oct = applyCatch({ tokens: 2, triesLeft: 3, depth: 4 }, 'octopus');
+  check('octopus catch: +2 depth (of the deep)', oct.depth === 6);
+  check('octopus catch: +1 token (machine pays)', oct.tokens === 3);
+  check('octopus catch leaves tries untouched', oct.triesLeft === 3);
+  const bear = applyCatch({ tokens: 2, triesLeft: 3, depth: 4 }, 'bear');
+  check('bear catch: +1 depth, no refund', bear.depth === 5 && bear.tokens === 2);
+
+  // The closed loop: spend your last stash token to insert, then an octopus
+  // catch refills it — you can ride the machine's dime deeper and deeper.
+  let g = { tokens: 1, triesLeft: 0, depth: 0 };
+  g = insertToken(g);            // tokens 0, tries 5, depth 1
+  g = applyCatch(g, 'octopus');  // tokens 1, depth 3
+  check('funding loop: an octopus catch refills the token you just fed it', g.tokens === 1);
+  check('funding loop: but the well is 3 deeper for the round-trip', g.depth === 3);
 }
 
 // =========================================================
