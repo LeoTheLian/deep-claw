@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Deep Claw</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script src="./claw-core.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --glass: #161d26;
+    --text: #eaeaea;
+    --accent: #4fd1c5;
+    --warn: #e85d5d;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  h1 {
+    font-size: 16px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0;
+  }
+  #stage {
+    background: var(--glass);
+    border: 3px solid #333c47;
+    border-radius: 6px;
+  }
+  #controls { display: flex; gap: 10px; }
+  button {
+    background: #232c37;
+    color: var(--text);
+    border: 1px solid #3a4453;
+    border-radius: 4px;
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { background: #2c3644; }
+  button:active { background: var(--accent); color: #0d1117; }
+  #hud {
+    font-size: 13px;
+    color: #8a97a8;
+    text-align: center;
+    min-height: 34px;
+  }
+  #hud span.count { color: var(--accent); }
+  #hud span.msg { color: var(--warn); font-weight: bold; }
+  #message { min-height: 16px; }
+  #legend {
+    font-size: 11px;
+    color: #64707f;
+    display: flex;
+    gap: 18px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+</style>
+</head>
+<body>
+
+<h1>The Deep Claw</h1>
+<canvas id="stage" width="480" height="400"></canvas>
+<div id="controls">
+  <button id="left">◀ Left</button>
+  <button id="drop">Drop</button>
+  <button id="right">Right ▶</button>
+</div>
+<div id="hud">
+  Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp; Attempts: <span class="count" id="attempts">0</span>
+  <div id="message" class="msg"></div>
+</div>
+<div id="legend">
+  <div class="legend-item"><span class="swatch" style="background:#b5854f"></span> Bear — cube, best grip</div>
+  <div class="legend-item"><span class="swatch" style="background:#e8e0d8"></span> Bunny — tall, tippy</div>
+  <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Octopus — round, heavy, slippery</div>
+</div>
+
+<script>
+// ---------------------------------------------------------
+// THE DEEP CLAW — main game (M1.2 refactored onto claw-core.js)
+// All physics constants + pure gameplay functions come from ClawCore,
+// which is the same module the test suite runs against.
+// ---------------------------------------------------------
+
+const { Engine, World, Bodies, Body, Constraint } = Matter;
+const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, makeArchetypes, makeStaticWorld } = ClawCore;
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const countEl = document.getElementById('count');
+const attemptsEl = document.getElementById('attempts');
+const messageEl = document.getElementById('message');
+
+const { W, H, BIN_LEFT, BIN_RIGHT, FLOOR_Y, HOLE_LEFT, HOLE_RIGHT, HOLE_CENTER, ARM_LEN } = CONFIG;
+
+// --- Physics world ---
+const engine = Engine.create();
+engine.gravity.y = 1;
+const world = engine.world;
+World.add(world, makeStaticWorld(Bodies));
+
+// --- Prizes ---
+const ARCHETYPES = makeArchetypes(Bodies);
+let prizes = [];
+function spawnPrize() {
+  const archetype = ARCHETYPES[Math.floor(Math.random() * ARCHETYPES.length)];
+  const x = BIN_LEFT + 30 + Math.random() * (HOLE_LEFT - BIN_LEFT - 60);
+  const body = archetype.spawn(x, 60);
+  body.archetype = archetype;
+  World.add(world, body);
+  prizes.push(body);
+  return body;
+}
+for (let i = 0; i < 5; i++) spawnPrize();
+
+// --- Claw ---
+const claw = {
+  x: W / 2,
+  y: CONFIG.CLAW_MIN_Y,
+  speed: CONFIG.CLAW_SPEED,
+  dropSpeed: CONFIG.DROP_SPEED,
+  state: 'idle', // idle -> dropping -> closing -> rising -> returning -> releasing
+  openAmount: 1,
+  grabbedBody: null,
+  grabChecked: false,
+  constraint: null,
+  releaseTimer: 0,
+};
+
+const leftArm = Bodies.rectangle(0, 0, 9, ARM_LEN, { isStatic: true, friction: 0.9 });
+const rightArm = Bodies.rectangle(0, 0, 9, ARM_LEN, { isStatic: true, friction: 0.9 });
+World.add(world, [leftArm, rightArm]);
+
+function updateArmPose() {
+  const pose = armPose(claw.x, claw.y, claw.openAmount);
+  for (const [body, p] of [[leftArm, pose.left], [rightArm, pose.right]]) {
+    Body.setPosition(body, {
+      x: p.sx - Math.sin(p.angle) * (ARM_LEN / 2),
+      y: p.sy + Math.cos(p.angle) * (ARM_LEN / 2),
+    });
+    Body.setAngle(body, p.angle);
+  }
+}
+
+let prizesCaught = 0;
+let attempts = 0;
+
+// --- Input ---
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space') startDrop();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+function bindHold(id, code) {
+  const el = document.getElementById(id);
+  el.addEventListener('mousedown', () => keys[code] = true);
+  el.addEventListener('mouseup', () => keys[code] = false);
+  el.addEventListener('mouseleave', () => keys[code] = false);
+  el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; });
+  el.addEventListener('touchend', () => keys[code] = false);
+}
+bindHold('left', 'ArrowLeft');
+bindHold('right', 'ArrowRight');
+document.getElementById('drop').addEventListener('click', startDrop);
+
+function startDrop() {
+  if (claw.state === 'idle') {
+    claw.state = 'dropping';
+    claw.grabChecked = false;
+    attempts++;
+    attemptsEl.textContent = attempts;
+    messageEl.textContent = '';
+  }
+}
+
+function showMessage(text, ms = 1500) {
+  messageEl.textContent = text;
+  clearTimeout(showMessage._t);
+  showMessage._t = setTimeout(() => { messageEl.textContent = ''; }, ms);
+}
+
+// --- Grab / slip / release ---
+function tryGrab() {
+  const target = grabTarget(prizes, claw.x, claw.y);
+  if (!target) return false;
+  claw.grabbedBody = target;
+  claw.constraint = Constraint.create({
+    pointA: { x: claw.x, y: claw.y + 30 },
+    bodyB: target,
+    stiffness: 0.9,
+    damping: 0.1,
+    length: 2,
+  });
+  World.add(world, claw.constraint);
+  showMessage(`Got the ${target.archetype.key}... hold on.`, 1200);
+  return true;
+}
+
+function checkSlip() {
+  if (!claw.grabbedBody) return;
+  const b = claw.grabbedBody;
+  if (Math.random() < slipChancePerFrame(b.archetype.slipRate, b.mass)) {
+    World.remove(world, claw.constraint);
+    claw.constraint = null;
+    claw.grabbedBody = null;
+    showMessage('It slipped!');
+  }
+}
+
+function releaseGrip() {
+  if (claw.constraint) {
+    World.remove(world, claw.constraint);
+    claw.constraint = null;
+  }
+  claw.grabbedBody = null;
+}
+
+// --- Update ---
+function update() {
+  if (claw.state === 'idle') {
+    if (keys['ArrowLeft']) claw.x -= claw.speed;
+    if (keys['ArrowRight']) claw.x += claw.speed;
+    claw.x = Math.max(BIN_LEFT + 40, Math.min(BIN_RIGHT - 40, claw.x));
+    claw.openAmount = Math.min(1, claw.openAmount + 0.06);
+  }
+
+  if (claw.state === 'dropping') {
+    claw.y += claw.dropSpeed;
+    if (claw.y >= CONFIG.CLAW_MAX_Y) {
+      claw.y = CONFIG.CLAW_MAX_Y;
+      claw.state = 'closing';
+    }
+  }
+
+  if (claw.state === 'closing') {
+    claw.openAmount -= 0.045;
+    if (!claw.grabChecked && claw.openAmount <= CONFIG.GRAB_AT_OPENAMOUNT) {
+      claw.grabChecked = true;
+      if (!tryGrab()) showMessage('Missed — jaws closed on nothing.');
+    }
+    // Real-claw behavior: jaws stop closing when they contact the prize.
+    if (claw.grabbedBody) {
+      const b = claw.grabbedBody.bounds;
+      const prizeWidth = b.max.x - b.min.x;
+      if (jawGap(claw.openAmount) <= prizeWidth + 4) {
+        claw.state = 'rising';
+      }
+    }
+    if (claw.openAmount <= 0) {
+      claw.openAmount = 0;
+      claw.state = 'rising';
+    }
+  }
+
+  if (claw.state === 'rising') {
+    claw.y -= claw.dropSpeed;
+    checkSlip();
+    if (claw.y <= CONFIG.CLAW_MIN_Y) {
+      claw.y = CONFIG.CLAW_MIN_Y;
+      claw.state = 'returning';
+    }
+  }
+
+  if (claw.state === 'returning') {
+    checkSlip();
+    if (Math.abs(claw.x - HOLE_CENTER) > claw.speed) {
+      claw.x += Math.sign(HOLE_CENTER - claw.x) * claw.speed;
+    } else {
+      claw.x = HOLE_CENTER;
+      claw.state = 'releasing';
+      claw.releaseTimer = 50;
+      releaseGrip();
+    }
+  }
+
+  if (claw.state === 'releasing') {
+    claw.openAmount = Math.min(1, claw.openAmount + 0.05);
+    claw.releaseTimer--;
+    if (claw.releaseTimer <= 0) claw.state = 'idle';
+  }
+
+  if (claw.constraint) {
+    claw.constraint.pointA.x = claw.x;
+    claw.constraint.pointA.y = claw.y + 30;
+  }
+
+  updateArmPose();
+  Engine.update(engine, 1000 / 60);
+
+  // Score anything that fell through the hole (carried OR knocked in)
+  for (let i = prizes.length - 1; i >= 0; i--) {
+    const p = prizes[i];
+    if (p.position.y > H + 30) {
+      prizesCaught++;
+      countEl.textContent = prizesCaught;
+      if (claw.grabbedBody !== p) showMessage(`${p.archetype.key} in the chute!`, 1200);
+      World.remove(world, p);
+      prizes.splice(i, 1);
+      spawnPrize();
+    }
+  }
+}
+
+// --- Plushie rendering (silhouettes match physics bodies) ---
+function drawBear(b) {
+  ctx.save();
+  ctx.translate(b.position.x, b.position.y);
+  ctx.rotate(b.angle);
+  ctx.fillStyle = '#9a6f3f';
+  ctx.beginPath(); ctx.arc(-10, -13, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(10, -13, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#b5854f';
+  ctx.beginPath(); ctx.roundRect(-15, -15, 30, 30, 6); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.stroke();
+  ctx.fillStyle = '#d9b98c';
+  ctx.beginPath(); ctx.ellipse(0, 5, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#3a2a18';
+  ctx.beginPath(); ctx.arc(0, 3, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-6, -4, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6, -4, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(58,42,24,0.5)';
+  ctx.setLineDash([2, 2]);
+  ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, 14); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawBunny(b) {
+  ctx.save();
+  ctx.translate(b.position.x, b.position.y);
+  ctx.rotate(b.angle);
+  ctx.fillStyle = '#d6ccc2';
+  ctx.beginPath(); ctx.ellipse(-9, -14, 4.5, 11, -0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(9, -14, 4.5, 11, 0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e8e0d8';
+  ctx.beginPath(); ctx.roundRect(-12, -18, 24, 36, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.stroke();
+  ctx.fillStyle = '#f5f0ea';
+  ctx.beginPath(); ctx.ellipse(0, 8, 7, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5a4f45';
+  ctx.beginPath(); ctx.arc(-5, -8, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5, -8, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d99a9a';
+  ctx.beginPath(); ctx.arc(0, -4, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawOctopus(b) {
+  ctx.save();
+  ctx.translate(b.position.x, b.position.y);
+  ctx.rotate(b.angle);
+  ctx.fillStyle = '#9b5de5';
+  ctx.beginPath(); ctx.arc(0, -2, 15, Math.PI, 0);
+  const scallops = 5;
+  for (let i = 0; i <= scallops; i++) {
+    const t = i / scallops;
+    const x1 = 15 - t * 30;
+    ctx.quadraticCurveTo(x1 + 3, 15, x1, 12);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
+  // Deliberately mismatched eyes — the Act 1 "slightly wrong" plush.
+  ctx.fillStyle = '#f2ecf9';
+  ctx.beginPath(); ctx.arc(-6, -4, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6, -4, 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#241534';
+  ctx.beginPath(); ctx.arc(-6, -4, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6, -4, 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+const PLUSH_DRAWERS = { bear: drawBear, bunny: drawBunny, octopus: drawOctopus };
+
+function drawArm(sx, sy, angle, mirror) {
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#c9ccd1';
+  ctx.strokeStyle = '#7d838c';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-5, 0);
+  ctx.lineTo(5, 0);
+  ctx.lineTo(3.5, ARM_LEN);
+  const hook = mirror ? -10 : 10;
+  ctx.quadraticCurveTo(3.5, ARM_LEN + 14, 3.5 + hook, ARM_LEN + 16);
+  ctx.lineTo(3.5 + hook, ARM_LEN + 11);
+  ctx.quadraticCurveTo(-3.5, ARM_LEN + 10, -3.5, ARM_LEN);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#555b64';
+  ctx.beginPath(); ctx.arc(0, 0, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = '#12181f';
+  ctx.fillRect(20, 20, W - 40, H - 40);
+
+  ctx.fillStyle = '#3a4453';
+  ctx.fillRect(20, 34, W - 40, 5);
+
+  ctx.fillStyle = '#232c37';
+  ctx.fillRect(BIN_LEFT, FLOOR_Y, HOLE_LEFT - BIN_LEFT, 20);
+  ctx.fillRect(HOLE_RIGHT, FLOOR_Y, BIN_RIGHT - HOLE_RIGHT, 20);
+  ctx.fillStyle = '#080b0f';
+  ctx.fillRect(HOLE_LEFT, FLOOR_Y, HOLE_RIGHT - HOLE_LEFT, 20);
+  ctx.strokeStyle = '#4fd1c5';
+  ctx.strokeRect(HOLE_LEFT, FLOOR_Y, HOLE_RIGHT - HOLE_LEFT, 3);
+  ctx.fillStyle = '#3a4453';
+  ctx.fillRect(HOLE_LEFT - 8, FLOOR_Y - 24, 8, 24);
+
+  for (const p of prizes) PLUSH_DRAWERS[p.archetype.key](p);
+
+  ctx.strokeStyle = '#666';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(claw.x, 39);
+  ctx.lineTo(claw.x, claw.y - 8);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  ctx.fillStyle = '#9aa0a8';
+  ctx.beginPath();
+  ctx.roundRect(claw.x - 16, claw.y - 10, 32, 16, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#6b7078';
+  ctx.stroke();
+
+  const pose = armPose(claw.x, claw.y, claw.openAmount);
+  drawArm(pose.left.sx, pose.left.sy, pose.left.angle, false);
+  drawArm(pose.right.sx, pose.right.sy, pose.right.angle, true);
+
+  requestAnimationFrame(loop);
+}
+
+function loop() {
+  update();
+  draw();
+}
+
+loop();
+</script>
+
+</body>
+</html>

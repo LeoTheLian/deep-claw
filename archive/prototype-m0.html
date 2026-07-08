@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Deep Claw — Prototype M0</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --glass: #1c2530;
+    --claw: #d9d9d9;
+    --prize: #e8a33d;
+    --text: #eaeaea;
+    --accent: #4fd1c5;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  h1 {
+    font-size: 16px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0;
+  }
+  #stage {
+    background: var(--glass);
+    border: 3px solid #333c47;
+    border-radius: 6px;
+  }
+  #controls {
+    display: flex;
+    gap: 10px;
+  }
+  button {
+    background: #232c37;
+    color: var(--text);
+    border: 1px solid #3a4453;
+    border-radius: 4px;
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #2c3644;
+  }
+  button:active {
+    background: var(--accent);
+    color: #0d1117;
+  }
+  #hud {
+    font-size: 13px;
+    color: #8a97a8;
+  }
+  #hud span {
+    color: var(--accent);
+  }
+</style>
+</head>
+<body>
+
+<h1>The Deep Claw — Prototype M0</h1>
+<canvas id="stage" width="480" height="360"></canvas>
+<div id="controls">
+  <button id="left">◀ Left</button>
+  <button id="drop">Drop</button>
+  <button id="right">Right ▶</button>
+</div>
+<div id="hud">Prizes caught: <span id="count">0</span> — Arrow keys also work, Space to drop</div>
+
+<script>
+// ---------------------------------------------------------
+// THE DEEP CLAW — Milestone 0
+// Goal: prove the core loop feels good — move, drop, grab, return.
+// Everything here is placeholder shapes. Art/corruption/story come later.
+// ---------------------------------------------------------
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const countEl = document.getElementById('count');
+
+const W = canvas.width;
+const H = canvas.height;
+
+// --- Claw state ---
+const claw = {
+  x: W / 2,      // horizontal position (rail)
+  y: 40,         // vertical position (top rail height)
+  minY: 40,      // resting height
+  maxY: 260,     // how far down it can reach
+  speed: 3,      // horizontal move speed (px per frame)
+  dropSpeed: 2.5,
+  state: 'idle', // idle -> dropping -> grabbing -> rising -> returning
+  grabbedPrize: null,
+  openWidth: 34, // how wide the claw jaws are (grab range)
+};
+
+// --- Prize (single, for M0) ---
+// Sits in the bin. Respawns after being caught + deposited.
+function makePrize() {
+  return {
+    x: 120 + Math.random() * (W - 240),
+    y: 300,
+    radius: 16,
+    caught: false,
+  };
+}
+let prize = makePrize();
+
+let prizesCaught = 0;
+
+// --- Input ---
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space') startDrop();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+document.getElementById('left').addEventListener('mousedown', () => keys['ArrowLeft'] = true);
+document.getElementById('left').addEventListener('mouseup', () => keys['ArrowLeft'] = false);
+document.getElementById('left').addEventListener('mouseleave', () => keys['ArrowLeft'] = false);
+
+document.getElementById('right').addEventListener('mousedown', () => keys['ArrowRight'] = true);
+document.getElementById('right').addEventListener('mouseup', () => keys['ArrowRight'] = false);
+document.getElementById('right').addEventListener('mouseleave', () => keys['ArrowRight'] = false);
+
+document.getElementById('drop').addEventListener('click', startDrop);
+
+function startDrop() {
+  if (claw.state === 'idle') {
+    claw.state = 'dropping';
+  }
+}
+
+// --- Update loop ---
+function update() {
+  // Horizontal movement only allowed while idle (can't steer mid-drop —
+  // classic claw machine rule, keeps the mechanic honest)
+  if (claw.state === 'idle') {
+    if (keys['ArrowLeft']) claw.x -= claw.speed;
+    if (keys['ArrowRight']) claw.x += claw.speed;
+    claw.x = Math.max(30, Math.min(W - 30, claw.x));
+  }
+
+  if (claw.state === 'dropping') {
+    claw.y += claw.dropSpeed;
+    if (claw.y >= claw.maxY) {
+      claw.y = claw.maxY;
+      claw.state = 'grabbing';
+    }
+  }
+
+  if (claw.state === 'grabbing') {
+    // Check if prize is within jaw range
+    const dx = Math.abs(claw.x - prize.x);
+    if (dx < claw.openWidth && !prize.caught) {
+      prize.caught = true;
+      claw.grabbedPrize = prize;
+    }
+    claw.state = 'rising';
+  }
+
+  if (claw.state === 'rising') {
+    claw.y -= claw.dropSpeed;
+    if (claw.grabbedPrize) {
+      claw.grabbedPrize.y = claw.y + 20;
+      claw.grabbedPrize.x = claw.x;
+    }
+    if (claw.y <= claw.minY) {
+      claw.y = claw.minY;
+      claw.state = 'returning';
+      returnTimer = 40; // frames to travel to chute
+    }
+  }
+
+  if (claw.state === 'returning') {
+    // Slide claw toward the deposit chute on the right, drop it in
+    const chuteX = W - 40;
+    if (claw.x < chuteX) {
+      claw.x += claw.speed;
+      if (claw.grabbedPrize) {
+        claw.grabbedPrize.x = claw.x;
+      }
+    } else {
+      // Deposit
+      if (claw.grabbedPrize) {
+        prizesCaught++;
+        countEl.textContent = prizesCaught;
+        claw.grabbedPrize = null;
+        prize = makePrize();
+      }
+      claw.state = 'idle';
+    }
+  }
+}
+
+// --- Draw loop ---
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Glass box background
+  ctx.fillStyle = '#161d26';
+  ctx.fillRect(20, 20, W - 40, H - 40);
+
+  // Rail
+  ctx.fillStyle = '#3a4453';
+  ctx.fillRect(20, 36, W - 40, 4);
+
+  // Chute (deposit slot)
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(W - 60, 20, 40, 40);
+  ctx.strokeStyle = '#4fd1c5';
+  ctx.strokeRect(W - 60, 20, 40, 40);
+
+  // Prize
+  if (!prize.caught || claw.grabbedPrize) {
+    ctx.fillStyle = '#e8a33d';
+    ctx.beginPath();
+    ctx.arc(prize.x, prize.y, prize.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#8a5a1c';
+    ctx.stroke();
+  }
+
+  // Claw string
+  ctx.strokeStyle = '#666';
+  ctx.beginPath();
+  ctx.moveTo(claw.x, claw.minY);
+  ctx.lineTo(claw.x, claw.y);
+  ctx.stroke();
+
+  // Claw jaws
+  ctx.fillStyle = '#d9d9d9';
+  const jawSpread = (claw.state === 'grabbing' || claw.state === 'rising' || claw.state === 'returning') && claw.grabbedPrize ? 8 : 16;
+  ctx.fillRect(claw.x - jawSpread - 4, claw.y, 8, 20);
+  ctx.fillRect(claw.x + jawSpread - 4, claw.y, 8, 20);
+  ctx.fillRect(claw.x - jawSpread, claw.y + 16, jawSpread * 2, 6);
+
+  requestAnimationFrame(loop);
+}
+
+function loop() {
+  update();
+  draw();
+}
+
+loop();
+</script>
+
+</body>
+</html>

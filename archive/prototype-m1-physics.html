@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Deep Claw — Prototype M1 (Physics)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --glass: #161d26;
+    --text: #eaeaea;
+    --accent: #4fd1c5;
+    --warn: #e85d5d;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  h1 {
+    font-size: 16px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0;
+  }
+  #stage {
+    background: var(--glass);
+    border: 3px solid #333c47;
+    border-radius: 6px;
+  }
+  #controls {
+    display: flex;
+    gap: 10px;
+  }
+  button {
+    background: #232c37;
+    color: var(--text);
+    border: 1px solid #3a4453;
+    border-radius: 4px;
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { background: #2c3644; }
+  button:active { background: var(--accent); color: #0d1117; }
+  #hud {
+    font-size: 13px;
+    color: #8a97a8;
+    text-align: center;
+    min-height: 34px;
+  }
+  #hud span.count { color: var(--accent); }
+  #hud span.msg { color: var(--warn); font-weight: bold; }
+  #legend {
+    font-size: 11px;
+    color: #64707f;
+    display: flex;
+    gap: 18px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<h1>The Deep Claw — Prototype M1 (Physics)</h1>
+<canvas id="stage" width="480" height="380"></canvas>
+<div id="controls">
+  <button id="left">◀ Left</button>
+  <button id="drop">Drop</button>
+  <button id="right">Right ▶</button>
+</div>
+<div id="hud">
+  Prizes caught: <span class="count" id="count">0</span> &nbsp;|&nbsp; Attempts: <span class="count" id="attempts">0</span>
+  <div id="message" class="msg"></div>
+</div>
+<div id="legend">
+  <div class="legend-item"><span class="swatch" style="background:#e8a33d"></span> Ball — easy roll, so-so grip</div>
+  <div class="legend-item"><span class="swatch" style="background:#5aa9e6"></span> Crate — best grip</div>
+  <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Idol — heavy, worst grip</div>
+</div>
+
+<script>
+// ---------------------------------------------------------
+// THE DEEP CLAW — Milestone 1: real physics via Matter.js
+// Shape + weight now determine grip quality and slip chance.
+// ---------------------------------------------------------
+
+const { Engine, World, Bodies, Body, Composite, Constraint } = Matter;
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const countEl = document.getElementById('count');
+const attemptsEl = document.getElementById('attempts');
+const messageEl = document.getElementById('message');
+
+const W = canvas.width;
+const H = canvas.height;
+
+// --- Physics world setup ---
+const engine = Engine.create();
+engine.gravity.y = 1;
+const world = engine.world;
+
+// Bin walls (static) — matches the glass box visual
+const wallOptions = { isStatic: true, render: { visible: false }, friction: 0.5 };
+const floor = Bodies.rectangle(W / 2, H - 18, W - 40, 20, wallOptions);
+const leftWall = Bodies.rectangle(22, H / 2, 20, H, wallOptions);
+const rightWall = Bodies.rectangle(W - 22, H / 2, 20, H, wallOptions);
+World.add(world, [floor, leftWall, rightWall]);
+
+// --- Prize archetypes ---
+// gripFactor: 0-1, how easy this shape is for jaws to hold onto
+// massScale: relative weight, higher = harder to keep held while rising
+const ARCHETYPES = [
+  { key: 'ball',  color: '#e8a33d', gripFactor: 0.55, density: 0.0015 },
+  { key: 'crate', color: '#5aa9e6', gripFactor: 0.85, density: 0.0020 },
+  { key: 'idol',  color: '#9b5de5', gripFactor: 0.30, density: 0.0040 },
+];
+
+function spawnPrize() {
+  const archetype = ARCHETYPES[Math.floor(Math.random() * ARCHETYPES.length)];
+  const x = 80 + Math.random() * (W - 160);
+  const y = 60; // drop in from the top, physics settles it naturally
+  let body;
+
+  if (archetype.key === 'ball') {
+    body = Bodies.circle(x, y, 16, { density: archetype.density, friction: 0.3, restitution: 0.4 });
+  } else if (archetype.key === 'crate') {
+    body = Bodies.rectangle(x, y, 30, 30, { density: archetype.density, friction: 0.6, restitution: 0.1 });
+  } else {
+    body = Bodies.polygon(x, y, 3, 20, { density: archetype.density, friction: 0.4, restitution: 0.2 });
+  }
+
+  body.archetype = archetype;
+  World.add(world, body);
+  return body;
+}
+
+let prizes = [spawnPrize(), spawnPrize()]; // a couple in the bin at once now
+
+// --- Claw state ---
+const claw = {
+  x: W / 2,
+  y: 40,
+  minY: 40,
+  maxY: 280,
+  speed: 3,
+  dropSpeed: 2.5,
+  state: 'idle', // idle -> dropping -> grabbing -> rising -> returning
+  openness: 30,  // half-width of open jaws
+  closedWidth: 6,
+  grabbedBody: null,
+  constraint: null,
+};
+
+let prizesCaught = 0;
+let attempts = 0;
+
+// --- Input ---
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space') startDrop();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+document.getElementById('left').addEventListener('mousedown', () => keys['ArrowLeft'] = true);
+document.getElementById('left').addEventListener('mouseup', () => keys['ArrowLeft'] = false);
+document.getElementById('left').addEventListener('mouseleave', () => keys['ArrowLeft'] = false);
+document.getElementById('right').addEventListener('mousedown', () => keys['ArrowRight'] = true);
+document.getElementById('right').addEventListener('mouseup', () => keys['ArrowRight'] = false);
+document.getElementById('right').addEventListener('mouseleave', () => keys['ArrowRight'] = false);
+document.getElementById('drop').addEventListener('click', startDrop);
+
+function startDrop() {
+  if (claw.state === 'idle') {
+    claw.state = 'dropping';
+    messageEl.textContent = '';
+  }
+}
+
+function showMessage(text, ms = 1400) {
+  messageEl.textContent = text;
+  clearTimeout(showMessage._t);
+  showMessage._t = setTimeout(() => { messageEl.textContent = ''; }, ms);
+}
+
+// --- Grab attempt: shape + weight decide the odds ---
+function attemptGrab() {
+  attempts++;
+  attemptsEl.textContent = attempts;
+
+  // Find nearest prize under the jaws
+  let target = null;
+  let bestDist = Infinity;
+  for (const p of prizes) {
+    const dx = Math.abs(p.position.x - claw.x);
+    const dy = Math.abs(p.position.y - claw.y);
+    if (dx < claw.openness && dy < 40 && dx < bestDist) {
+      bestDist = dx;
+      target = p;
+    }
+  }
+
+  if (!target) {
+    showMessage('Nothing there.');
+    return;
+  }
+
+  const grip = target.archetype.gripFactor;
+  const pinchRoll = Math.random();
+
+  if (pinchRoll > grip) {
+    showMessage(`Slipped out of the jaws! (${target.archetype.key})`);
+    return; // jaws closed on nothing usable
+  }
+
+  // Successful pinch — attach a physics constraint to "hold" it
+  claw.grabbedBody = target;
+  claw.constraint = Constraint.create({
+    pointA: { x: claw.x, y: claw.y },
+    bodyB: target,
+    stiffness: 0.6,
+    damping: 0.15,
+    length: 4,
+  });
+  World.add(world, claw.constraint);
+}
+
+// Ongoing chance to lose grip while carrying the prize up/over
+function checkOngoingSlip() {
+  if (!claw.grabbedBody) return;
+  const grip = claw.grabbedBody.archetype.gripFactor;
+  const massScale = claw.grabbedBody.mass;
+  const breakChance = (1 - grip) * 0.0025 * (1 + massScale * 2);
+  if (Math.random() < breakChance) {
+    releaseGrip(true);
+  }
+}
+
+function releaseGrip(slipped) {
+  if (claw.constraint) {
+    World.remove(world, claw.constraint);
+    claw.constraint = null;
+  }
+  if (slipped && claw.grabbedBody) {
+    showMessage(`It slipped! (${claw.grabbedBody.archetype.key})`);
+  }
+  claw.grabbedBody = null;
+}
+
+function depositPrize() {
+  if (claw.grabbedBody) {
+    prizesCaught++;
+    countEl.textContent = prizesCaught;
+    showMessage(`Caught: ${claw.grabbedBody.archetype.key}!`, 1000);
+    World.remove(world, claw.grabbedBody);
+    prizes = prizes.filter(p => p !== claw.grabbedBody);
+    if (claw.constraint) {
+      World.remove(world, claw.constraint);
+      claw.constraint = null;
+    }
+    claw.grabbedBody = null;
+    // Keep the bin populated
+    prizes.push(spawnPrize());
+  }
+  claw.state = 'idle';
+}
+
+// --- Update loop ---
+function update() {
+  if (claw.state === 'idle') {
+    if (keys['ArrowLeft']) claw.x -= claw.speed;
+    if (keys['ArrowRight']) claw.x += claw.speed;
+    claw.x = Math.max(50, Math.min(W - 50, claw.x));
+    claw.openness = 30;
+  }
+
+  if (claw.state === 'dropping') {
+    claw.y += claw.dropSpeed;
+    if (claw.y >= claw.maxY) {
+      claw.y = claw.maxY;
+      claw.state = 'grabbing';
+    }
+  }
+
+  if (claw.state === 'grabbing') {
+    claw.openness = claw.closedWidth;
+    attemptGrab();
+    claw.state = 'rising';
+  }
+
+  if (claw.state === 'rising') {
+    claw.y -= claw.dropSpeed;
+    checkOngoingSlip();
+    if (claw.y <= claw.minY) {
+      claw.y = claw.minY;
+      claw.state = 'returning';
+    }
+  }
+
+  if (claw.state === 'returning') {
+    checkOngoingSlip();
+    const chuteX = W - 70;
+    if (claw.x < chuteX) {
+      claw.x += claw.speed;
+    } else {
+      depositPrize();
+    }
+  }
+
+  // Keep the held prize's constraint anchor following the claw
+  if (claw.constraint) {
+    claw.constraint.pointA.x = claw.x;
+    claw.constraint.pointA.y = claw.y;
+  }
+
+  Engine.update(engine, 1000 / 60);
+}
+
+// --- Draw loop ---
+function drawBody(body) {
+  const vertices = body.vertices;
+  ctx.beginPath();
+  ctx.moveTo(vertices[0].x, vertices[0].y);
+  for (let i = 1; i < vertices.length; i++) {
+    ctx.lineTo(vertices[i].x, vertices[i].y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = body.archetype ? body.archetype.color : '#888';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.stroke();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Glass box interior
+  ctx.fillStyle = '#12181f';
+  ctx.fillRect(20, 20, W - 40, H - 40);
+
+  // Rail
+  ctx.fillStyle = '#3a4453';
+  ctx.fillRect(20, 36, W - 40, 4);
+
+  // Chute
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(W - 90, 20, 40, 40);
+  ctx.strokeStyle = '#4fd1c5';
+  ctx.strokeRect(W - 90, 20, 40, 40);
+
+  // Prizes (physics bodies)
+  for (const p of prizes) {
+    drawBody(p);
+  }
+
+  // Claw string
+  ctx.strokeStyle = '#666';
+  ctx.beginPath();
+  ctx.moveTo(claw.x, claw.minY);
+  ctx.lineTo(claw.x, claw.y);
+  ctx.stroke();
+
+  // Claw jaws
+  ctx.fillStyle = '#d9d9d9';
+  ctx.fillRect(claw.x - claw.openness - 4, claw.y, 8, 22);
+  ctx.fillRect(claw.x + claw.openness - 4, claw.y, 8, 22);
+  ctx.fillRect(claw.x - claw.openness, claw.y + 18, claw.openness * 2, 6);
+
+  requestAnimationFrame(loop);
+}
+
+function loop() {
+  update();
+  draw();
+}
+
+loop();
+</script>
+
+</body>
+</html>

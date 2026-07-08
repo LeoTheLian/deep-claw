@@ -1,0 +1,82 @@
+# The Deep Claw — Project Doc
+*(working title — bikeshed later, not now)*
+
+Last updated: 2026-07-08
+Status: **M1.2 complete — core mechanic validated. Next: M2 (hidden corruption meter).**
+
+### Repo restructure (post-M1.2)
+Project moved into a proper git repository (`deep-claw/`). The flagged refactor is done: **`src/claw-core.js`** is now the single source of truth for physics constants and pure gameplay functions, imported by both the game (`src/index.html`) and the test suite (`tests/validate.js`) — constants can no longer drift between them. Old prototypes preserved in `archive/`. Run tests with `npm install && npm test`.
+
+### Playtest note (M0)
+M0 (simple distance-check grab) was too easy — no real risk. Pulled in **Matter.js** ahead of the original schedule to add real rigid-body physics, shape-dependent grip, and a genuine slip chance. This became the new M1, replacing the originally-planned "M1 — multiple prizes + basic scoring" milestone with something more foundational. Scope note for future us: it's normal for early playtesting to reorder the roadmap — that's what M0 was for.
+
+### Playtest note (M1.1 → M1.2)
+Two bugs found: (1) **arm rotation sign was flipped** — in canvas coordinates y points down, so the "open" pose actually crossed the jaws inward (also, the physics arm pose didn't match the drawn arms). Fixed: one shared `armPose()` function drives both physics and rendering. (2) Prizes were bare shapes. Now drawn as plushies whose silhouettes match their physics bodies: **bear** (cube, best grip), **bunny** (tall/tippy, mid grip), **octopus** (round + heavy, slippery — and its eyes are deliberately mismatched sizes: our first Act 1 "slightly wrong" detail, hiding in plain sight from level one).
+
+Also added **contact-stop closing**: jaws stop when they touch the prize instead of closing to a fixed pose — more realistic, and it stops the physics solver fighting the grip constraint.
+
+**Headless validation added (`validate.js`, run with `node validate.js`):** installs matter-js in Node and tests (A) jaw geometry never crosses and can rest against every prize size, (B) full grab-carry-deposit cycle works for all three plushies and correctly misses at 60px offset, (C) Monte Carlo slip odds per carry — bear ≈ 7%, bunny ≈ 25%, octopus ≈ 59%. All passing as of this version. Constants are mirrored between the HTML and validate.js — **future refactor: extract shared `claw-core.js` so they can't drift.**
+
+### Playtest note (M1 → M1.1)
+M1 overcorrected: the pinch itself was a dice roll, so even perfect aim could fail — felt broken, not hard. **Design lesson to keep: randomness at the moment of player input feels unfair; randomness during a consequence phase feels tense.** M1.1 fix:
+- Pinch is **deterministic** — if the prize is inside the jaw envelope when jaws close, it's grabbed. Aiming is the skill.
+- Slip happens **only during transport** (per-frame chance scaled by shape slipRate × mass). Crate ≈ almost never, ball ≈ sometimes, idol ≈ often. The carry is the drama.
+- Claw is now a real articulated two-arm mechanism (hinged arms that splay open/swing closed and physically shove prizes).
+- Bin floor has a real **prize hole** — claw carries the catch over the corner hole and drops it through, like an actual machine. Loose prizes can also be knocked in, which counts (a real-machine exploit we get for free).
+
+---
+
+## 1. One-line pitch
+A carnival claw machine game where every successful catch pulls you one step deeper into a Cthulhu-cult mystery — plushies slowly mutate into ritual objects, and the arcade around you stops being normal.
+
+## 2. Engine decision
+**HTML5 Canvas + vanilla JavaScript.**
+
+Why:
+- No install, no build tools — open a file in a browser and it runs.
+- Best learning curve for a first game project — you're learning game logic, not also learning an engine's opinions.
+- Fully portable later: if the prototype proves fun, the core loop can be rebuilt in Godot or Phaser without throwing away the design work.
+
+We are **not** using Unity/Godot/Phaser yet. That's a deliberate scope decision — add engine complexity only when the simple version stops being enough.
+
+**Physics library: Matter.js** (2D rigid-body physics, loaded via CDN, no build step). Added at M1 once M0 playtesting showed the naive "close enough = catch" logic had no real risk. Matter.js gives us actual collision, mass, and friction so shape and weight can matter for real, instead of us hand-simulating an approximation of it.
+
+## 3. Scope for v1 (this week)
+Smallest possible playable thing. No corruption meter, no story, no mutation yet. Just:
+- [x] Claw moves left/right
+- [x] Claw drops on command
+- [x] Claw grabs a prize if it's close enough when it drops
+- [x] Claw returns to top and deposits the prize
+- [x] Simple counter for prizes caught
+
+This is **Milestone 0**. Everything else in the original pitch (corruption meter, prize mutation, NPCs, branching ending) comes after this feels good to play.
+
+## 4. Milestone roadmap
+1. **M0 — Grab mechanic prototype** ✅ *done, but too easy — see playtest note above*: one claw, one prize type, catch it, repeat. Pure distance-check, no physics.
+2. **M1 — Real physics + shape-dependent grip** ✅: Matter.js rigid bodies, 3 prize archetypes. *Superseded by M1.1 — random pinch felt unfair.*
+   - **M1.1 — Deterministic pinch + transport slip + articulated claw** ✅: aim decides the grab, shape/weight decide whether you keep it; floor hole for deposits. *Superseded by M1.2 — arm geometry bug.*
+   - **M1.2 — Fixed jaw geometry + plushies + headless validation** ✅ *current*: arms splay properly, contact-stop closing, bear/bunny/octopus plush art matching physics silhouettes, automated physics test suite (`validate.js`).
+3. **M2 — Corruption meter**: each successful catch increments a hidden "depth" value; nothing visibly reactive yet, just tracked.
+4. **M3 — First mutation**: at a depth threshold, swap a prize archetype's shape/color to an "off" version (e.g. the idol starts looking less like a toy). Prove the reveal *feels* creepy before building more of them.
+5. **M4 — Full Act 1 + Act 2 start**: multiple mutation stages, ambient sound shift.
+6. **M5 — NPC / cult presence**: janitor figure, dialogue barks.
+7. **M6 — Branching ending**: feed it / smash it / walk away.
+
+Rule of thumb: don't start the next milestone until the current one is actually fun in isolation.
+
+## 5. Plot summary (reference — from initial brainstorm)
+New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") at a rundown boardwalk arcade. The machine is a conduit to something dumped in the water beneath the pier by an old cult. Playing it further "attunes" it. Other employees are cult members using winners' toys as offerings. Ending choices: feed it, destroy it, or walk away.
+
+## 6. Open questions / decisions for later
+- Mobile touch controls vs. keyboard/mouse only (decide by M1)
+- Art style: pixel art vs. flat vector shapes (placeholder shapes fine through M2)
+- Sound: chiptune-degrading-to-organic — needs a sound designer or royalty-free source pass at M4
+- Save/progress system — not needed until M4+
+
+## 7. File index
+- `README.md` — repo overview and how to play/test
+- `DESIGN_DOC.md` — this file
+- `src/index.html` — the game (current: M1.2 on shared core)
+- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth)
+- `tests/validate.js` — headless physics test suite (`npm test`)
+- `archive/` — superseded prototypes (m0, m1, m1.1), kept for reference

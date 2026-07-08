@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>The Deep Claw — Prototype M1.1 (Real Claw Physics)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --glass: #161d26;
+    --text: #eaeaea;
+    --accent: #4fd1c5;
+    --warn: #e85d5d;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  h1 {
+    font-size: 16px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0;
+  }
+  #stage {
+    background: var(--glass);
+    border: 3px solid #333c47;
+    border-radius: 6px;
+  }
+  #controls { display: flex; gap: 10px; }
+  button {
+    background: #232c37;
+    color: var(--text);
+    border: 1px solid #3a4453;
+    border-radius: 4px;
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { background: #2c3644; }
+  button:active { background: var(--accent); color: #0d1117; }
+  #hud {
+    font-size: 13px;
+    color: #8a97a8;
+    text-align: center;
+    min-height: 34px;
+  }
+  #hud span.count { color: var(--accent); }
+  #hud span.msg { color: var(--warn); font-weight: bold; }
+  #message { min-height: 16px; }
+  #legend {
+    font-size: 11px;
+    color: #64707f;
+    display: flex;
+    gap: 18px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<h1>The Deep Claw — Prototype M1.1</h1>
+<canvas id="stage" width="480" height="400"></canvas>
+<div id="controls">
+  <button id="left">◀ Left</button>
+  <button id="drop">Drop</button>
+  <button id="right">Right ▶</button>
+</div>
+<div id="hud">
+  Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp; Attempts: <span class="count" id="attempts">0</span>
+  <div id="message" class="msg"></div>
+</div>
+<div id="legend">
+  <div class="legend-item"><span class="swatch" style="background:#5aa9e6"></span> Crate — barely ever slips</div>
+  <div class="legend-item"><span class="swatch" style="background:#e8a33d"></span> Ball — sometimes slips</div>
+  <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Idol — heavy, slips a lot</div>
+</div>
+
+<script>
+// ---------------------------------------------------------
+// THE DEEP CLAW — Milestone 1.1
+// Fixes from playtest: pinch is now DETERMINISTIC (aim = skill),
+// slip happens only during transport (shape/weight = tension).
+// Claw is a real articulated two-arm mechanism.
+// ---------------------------------------------------------
+
+const { Engine, World, Bodies, Body, Constraint } = Matter;
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const countEl = document.getElementById('count');
+const attemptsEl = document.getElementById('attempts');
+const messageEl = document.getElementById('message');
+
+const W = canvas.width;
+const H = canvas.height;
+
+// Geometry constants
+const BIN_LEFT = 32;
+const BIN_RIGHT = W - 32;
+const FLOOR_Y = H - 28;      // top surface of bin floor
+const HOLE_LEFT = W - 108;   // prize drop hole in the floor (right corner)
+const HOLE_RIGHT = W - 56;
+const HOLE_CENTER = (HOLE_LEFT + HOLE_RIGHT) / 2;
+
+// --- Physics world ---
+const engine = Engine.create();
+engine.gravity.y = 1;
+const world = engine.world;
+
+const staticOpts = { isStatic: true, friction: 0.5 };
+// Floor split in two, leaving a gap = the prize hole
+const floorLeft = Bodies.rectangle((BIN_LEFT + HOLE_LEFT) / 2, FLOOR_Y + 10, HOLE_LEFT - BIN_LEFT, 20, staticOpts);
+const floorRight = Bodies.rectangle((HOLE_RIGHT + BIN_RIGHT) / 2, FLOOR_Y + 10, BIN_RIGHT - HOLE_RIGHT, 20, staticOpts);
+const leftWall = Bodies.rectangle(BIN_LEFT - 10, H / 2, 20, H, staticOpts);
+const rightWall = Bodies.rectangle(BIN_RIGHT + 10, H / 2, 20, H, staticOpts);
+// Divider: small raised lip on the left edge of the hole so bin prizes
+// don't casually roll in (just like real machines)
+const divider = Bodies.rectangle(HOLE_LEFT - 4, FLOOR_Y - 12, 8, 24, staticOpts);
+World.add(world, [floorLeft, floorRight, leftWall, rightWall, divider]);
+
+// --- Prize archetypes ---
+// slipRate = per-frame chance of losing grip DURING TRANSPORT, scaled by mass below.
+const ARCHETYPES = [
+  { key: 'crate', color: '#5aa9e6', slipRate: 0.0002, spawn: (x, y) => Bodies.rectangle(x, y, 30, 30, { density: 0.0018, friction: 0.6, restitution: 0.1 }) },
+  { key: 'ball',  color: '#e8a33d', slipRate: 0.0012, spawn: (x, y) => Bodies.circle(x, y, 16, { density: 0.0015, friction: 0.3, restitution: 0.4 }) },
+  { key: 'idol',  color: '#9b5de5', slipRate: 0.0045, spawn: (x, y) => Bodies.polygon(x, y, 3, 20, { density: 0.0035, friction: 0.4, restitution: 0.2 }) },
+];
+
+let prizes = [];
+function spawnPrize() {
+  const archetype = ARCHETYPES[Math.floor(Math.random() * ARCHETYPES.length)];
+  // Spawn only over the main bin area, not over the hole
+  const x = BIN_LEFT + 30 + Math.random() * (HOLE_LEFT - BIN_LEFT - 60);
+  const body = archetype.spawn(x, 60);
+  body.archetype = archetype;
+  World.add(world, body);
+  prizes.push(body);
+  return body;
+}
+for (let i = 0; i < 5; i++) spawnPrize();
+
+// --- Claw ---
+// Two articulated arms hinged at a hub. Arms are kinematic (we set their
+// pose each frame) but they're real collision bodies, so they physically
+// push prizes around as they close.
+const ARM_LEN = 40;
+const claw = {
+  x: W / 2,
+  y: 56,
+  minY: 56,
+  maxY: FLOOR_Y - 58,   // jaw tips reach just above the floor
+  speed: 3,
+  dropSpeed: 2.6,
+  state: 'idle',        // idle -> dropping -> closing -> rising -> returning -> releasing
+  openAmount: 1,        // 1 = fully open, 0 = fully closed
+  grabbedBody: null,
+  constraint: null,
+  releaseTimer: 0,
+};
+
+const leftArm = Bodies.rectangle(0, 0, 9, ARM_LEN, { isStatic: true, friction: 0.9 });
+const rightArm = Bodies.rectangle(0, 0, 9, ARM_LEN, { isStatic: true, friction: 0.9 });
+World.add(world, [leftArm, rightArm]);
+
+// Position both arms from claw.x/claw.y/openAmount.
+// Each arm hangs from a shoulder on the hub and rotates outward when open.
+function updateArmPose() {
+  const spread = 0.12 + claw.openAmount * 0.62; // radians from vertical
+  const shoulderOffset = 13;
+
+  // Left arm rotates counter-clockwise (negative angle in screen space)
+  const la = -spread;
+  const lsx = claw.x - shoulderOffset;
+  const lsy = claw.y;
+  Body.setPosition(leftArm, {
+    x: lsx + Math.sin(la) * (ARM_LEN / 2),
+    y: lsy + Math.cos(la) * (ARM_LEN / 2),
+  });
+  Body.setAngle(leftArm, la);
+
+  const ra = spread;
+  const rsx = claw.x + shoulderOffset;
+  const rsy = claw.y;
+  Body.setPosition(rightArm, {
+    x: rsx + Math.sin(ra) * (ARM_LEN / 2),
+    y: rsy + Math.cos(ra) * (ARM_LEN / 2),
+  });
+  Body.setAngle(rightArm, ra);
+}
+
+let prizesCaught = 0;
+let attempts = 0;
+
+// --- Input ---
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space') startDrop();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+function bindHold(id, code) {
+  const el = document.getElementById(id);
+  el.addEventListener('mousedown', () => keys[code] = true);
+  el.addEventListener('mouseup', () => keys[code] = false);
+  el.addEventListener('mouseleave', () => keys[code] = false);
+  el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; });
+  el.addEventListener('touchend', () => keys[code] = false);
+}
+bindHold('left', 'ArrowLeft');
+bindHold('right', 'ArrowRight');
+document.getElementById('drop').addEventListener('click', startDrop);
+
+function startDrop() {
+  if (claw.state === 'idle') {
+    claw.state = 'dropping';
+    attempts++;
+    attemptsEl.textContent = attempts;
+    messageEl.textContent = '';
+  }
+}
+
+function showMessage(text, ms = 1500) {
+  messageEl.textContent = text;
+  clearTimeout(showMessage._t);
+  showMessage._t = setTimeout(() => { messageEl.textContent = ''; }, ms);
+}
+
+// --- Grab logic ---
+// DETERMINISTIC: if a prize's center is inside the jaw envelope when the
+// jaws finish closing, it's grabbed. Aim is the skill; slip is the drama.
+function tryGrab() {
+  const jawTop = claw.y + 8;
+  const jawBottom = claw.y + ARM_LEN + 14;
+  const jawHalfWidth = 22;
+
+  let target = null;
+  let bestDist = Infinity;
+  for (const p of prizes) {
+    const dx = Math.abs(p.position.x - claw.x);
+    const dy = p.position.y;
+    if (dx < jawHalfWidth && dy > jawTop && dy < jawBottom && dx < bestDist) {
+      bestDist = dx;
+      target = p;
+    }
+  }
+
+  if (!target) {
+    showMessage('Missed — jaws closed on nothing.');
+    return;
+  }
+
+  claw.grabbedBody = target;
+  claw.constraint = Constraint.create({
+    pointA: { x: claw.x, y: claw.y + ARM_LEN * 0.7 },
+    bodyB: target,
+    stiffness: 0.9,
+    damping: 0.1,
+    length: 2,
+  });
+  World.add(world, claw.constraint);
+  showMessage(`Got the ${target.archetype.key}... hold on.`, 1200);
+}
+
+// Slip check — ONLY while carrying. Heavier + more awkward = more likely.
+function checkSlip() {
+  if (!claw.grabbedBody) return;
+  const b = claw.grabbedBody;
+  const chance = b.archetype.slipRate * (1 + b.mass * 0.8);
+  if (Math.random() < chance) {
+    World.remove(world, claw.constraint);
+    claw.constraint = null;
+    claw.grabbedBody = null;
+    showMessage('It slipped!');
+  }
+}
+
+function releaseGrip() {
+  if (claw.constraint) {
+    World.remove(world, claw.constraint);
+    claw.constraint = null;
+  }
+  claw.grabbedBody = null;
+}
+
+// --- Update ---
+function update() {
+  if (claw.state === 'idle') {
+    if (keys['ArrowLeft']) claw.x -= claw.speed;
+    if (keys['ArrowRight']) claw.x += claw.speed;
+    claw.x = Math.max(BIN_LEFT + 30, Math.min(BIN_RIGHT - 30, claw.x));
+    claw.openAmount = Math.min(1, claw.openAmount + 0.06);
+  }
+
+  if (claw.state === 'dropping') {
+    claw.y += claw.dropSpeed;
+    if (claw.y >= claw.maxY) {
+      claw.y = claw.maxY;
+      claw.state = 'closing';
+    }
+  }
+
+  if (claw.state === 'closing') {
+    claw.openAmount -= 0.05;
+    if (claw.openAmount <= 0) {
+      claw.openAmount = 0;
+      tryGrab();
+      claw.state = 'rising';
+    }
+  }
+
+  if (claw.state === 'rising') {
+    claw.y -= claw.dropSpeed;
+    checkSlip();
+    if (claw.y <= claw.minY) {
+      claw.y = claw.minY;
+      claw.state = 'returning';
+    }
+  }
+
+  if (claw.state === 'returning') {
+    checkSlip();
+    if (Math.abs(claw.x - HOLE_CENTER) > claw.speed) {
+      claw.x += Math.sign(HOLE_CENTER - claw.x) * claw.speed;
+    } else {
+      claw.x = HOLE_CENTER;
+      claw.state = 'releasing';
+      claw.releaseTimer = 50;
+      releaseGrip(); // open hand — prize free-falls toward the hole
+    }
+  }
+
+  if (claw.state === 'releasing') {
+    claw.openAmount = Math.min(1, claw.openAmount + 0.05);
+    claw.releaseTimer--;
+    if (claw.releaseTimer <= 0) {
+      claw.state = 'idle';
+    }
+  }
+
+  // Keep constraint anchor following the claw while carrying
+  if (claw.constraint) {
+    claw.constraint.pointA.x = claw.x;
+    claw.constraint.pointA.y = claw.y + ARM_LEN * 0.7;
+  }
+
+  updateArmPose();
+  Engine.update(engine, 1000 / 60);
+
+  // Score any prize that fell through the hole (carried OR knocked in)
+  for (let i = prizes.length - 1; i >= 0; i--) {
+    const p = prizes[i];
+    if (p.position.y > H + 30) {
+      prizesCaught++;
+      countEl.textContent = prizesCaught;
+      if (claw.grabbedBody !== p) {
+        // wasn't being carried at the moment it fell = knocked/dropped in
+        showMessage(`${p.archetype.key} in the chute!`, 1200);
+      }
+      World.remove(world, p);
+      prizes.splice(i, 1);
+      spawnPrize();
+    }
+  }
+}
+
+// --- Rendering ---
+function drawPhysicsBody(body, color) {
+  const vertices = body.vertices;
+  ctx.beginPath();
+  ctx.moveTo(vertices[0].x, vertices[0].y);
+  for (let i = 1; i < vertices.length; i++) ctx.lineTo(vertices[i].x, vertices[i].y);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.stroke();
+}
+
+function drawArm(shoulderX, shoulderY, angle, mirror) {
+  // Pretty tapered arm with an inward-curving fingertip, drawn over the
+  // (invisible) physics rectangle.
+  ctx.save();
+  ctx.translate(shoulderX, shoulderY);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#c9ccd1';
+  ctx.strokeStyle = '#7d838c';
+  ctx.lineWidth = 1;
+
+  ctx.beginPath();
+  ctx.moveTo(-5, 0);
+  ctx.lineTo(5, 0);
+  ctx.lineTo(3.5, ARM_LEN);
+  // fingertip hooks inward
+  const hook = mirror ? -10 : 10;
+  ctx.quadraticCurveTo(3.5, ARM_LEN + 14, 3.5 + hook, ARM_LEN + 16);
+  ctx.lineTo(3.5 + hook, ARM_LEN + 11);
+  ctx.quadraticCurveTo(-3.5, ARM_LEN + 10, -3.5, ARM_LEN);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // hinge bolt
+  ctx.fillStyle = '#555b64';
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Glass box interior
+  ctx.fillStyle = '#12181f';
+  ctx.fillRect(20, 20, W - 40, H - 40);
+
+  // Rail
+  ctx.fillStyle = '#3a4453';
+  ctx.fillRect(20, 34, W - 40, 5);
+
+  // Bin floor (two slabs + hole)
+  ctx.fillStyle = '#232c37';
+  ctx.fillRect(BIN_LEFT, FLOOR_Y, HOLE_LEFT - BIN_LEFT, 20);
+  ctx.fillRect(HOLE_RIGHT, FLOOR_Y, BIN_RIGHT - HOLE_RIGHT, 20);
+  // Hole glow
+  ctx.fillStyle = '#080b0f';
+  ctx.fillRect(HOLE_LEFT, FLOOR_Y, HOLE_RIGHT - HOLE_LEFT, 20);
+  ctx.strokeStyle = '#4fd1c5';
+  ctx.strokeRect(HOLE_LEFT, FLOOR_Y, HOLE_RIGHT - HOLE_LEFT, 3);
+  // Divider lip
+  ctx.fillStyle = '#3a4453';
+  ctx.fillRect(HOLE_LEFT - 8, FLOOR_Y - 24, 8, 24);
+
+  // Prizes
+  for (const p of prizes) drawPhysicsBody(p, p.archetype.color);
+
+  // Cable
+  ctx.strokeStyle = '#666';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(claw.x, 39);
+  ctx.lineTo(claw.x, claw.y - 8);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  // Hub
+  ctx.fillStyle = '#9aa0a8';
+  ctx.beginPath();
+  ctx.roundRect(claw.x - 16, claw.y - 10, 32, 16, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#6b7078';
+  ctx.stroke();
+
+  // Arms (drawn from same pose math the physics uses)
+  const spread = 0.12 + claw.openAmount * 0.62;
+  drawArm(claw.x - 13, claw.y, -spread, false);
+  drawArm(claw.x + 13, claw.y, spread, true);
+
+  requestAnimationFrame(loop);
+}
+
+function loop() {
+  update();
+  draw();
+}
+
+loop();
+</script>
+
+</body>
+</html>

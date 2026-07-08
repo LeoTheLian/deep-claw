@@ -1,0 +1,50 @@
+# The Deep Claw
+
+A cosmic-horror claw machine game. Catch plushies. Notice something is wrong with them. Keep playing anyway.
+
+## Play it
+
+Open `src/index.html` in any browser. No build step, no server needed.
+
+- **← / → arrows** (or on-screen buttons): move the claw
+- **Space** (or Drop button): drop and grab
+
+## Project layout
+
+```
+deep-claw/
+├── README.md          ← you are here
+├── DESIGN_DOC.md      ← plot, milestone roadmap, playtest history, design lessons
+├── package.json
+├── src/
+│   ├── index.html     ← the game (current milestone: M1.2)
+│   └── claw-core.js   ← shared physics constants & pure gameplay functions
+├── tests/
+│   └── validate.js    ← headless physics test suite (runs against claw-core.js)
+└── archive/           ← superseded prototypes, kept for reference
+```
+
+`claw-core.js` is the single source of truth for physics constants and gameplay
+math. The game and the test suite both import it, so a tuning change is
+automatically covered by tests.
+
+## Run the tests
+
+```bash
+npm install
+npm test
+```
+
+Tests cover: jaw geometry (arms never cross, contact-stop is reachable for every
+prize size), the full grab→carry→deposit cycle for every plush archetype, and
+Monte Carlo slip odds per carry.
+
+## Current state (Milestone 1.2)
+
+Core claw mechanic complete and validated:
+- Articulated two-arm claw driven by Matter.js; jaws stop closing on contact with the prize
+- Deterministic pinch (aim is the skill), probabilistic slip during transport (shape × weight is the drama)
+- Three plush archetypes: bear (~7% slip), bunny (~25%), octopus (~59%)
+- Prize hole in the bin floor; knocked-in prizes count too
+
+See `DESIGN_DOC.md` for the full roadmap (M2: hidden corruption meter → M6: branching endings).
