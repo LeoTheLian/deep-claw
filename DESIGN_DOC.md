@@ -1,8 +1,27 @@
 # The Deep Claw — Project Doc
 *(working title — bikeshed later, not now)*
 
-Last updated: 2026-07-07
-Status: **M4.1 complete — second mutation stage + ambient sound bed. Next: continue M4, then a full UI beautification pass before plot-heavy content.**
+Last updated: 2026-07-08
+Status: **M5 in progress — modular audio/atmosphere/plot split shipped, and the audio layer now speaks in discrete events (SFX), not just a continuous bed.**
+
+### Implementation note (M5.2 — procedural gameplay SFX)
+The audio layer had only a *continuous* voice — the depth-phased drone/BGM bed. Every discrete moment (drop, grab, miss, slip, catch, refund, insert, running dry) was silent. Added short procedural one-shots for all of them, still with **no audio assets**.
+- **Pure descriptors in `claw-core.js`** (`sfxProfile(name, depth)` + `SFX_NAMES`): a base table of clean arcade blips, plus a depth-driven corruption transform sharing `ambienceProfile`'s normalization (`t = depth / MUTATION_DEPTH_2`). As depth rises the *same* event sinks in pitch, detunes, wettens (a noise layer grows), darkens under a falling lowpass, and its tail smears — "chiptune degrading to organic." TEST F locks that this drift is monotonic and that the function is pure.
+- **One-shot player in `audio-engine.js`** (`play(name, depth)`): builds short-lived oscillator (+ optional noise) → envelope → per-shot lowpass into a dedicated `sfxBus` parallel to the ambient master, so SFX keep their own level. Guards on the same enabled/supported/failed state and respects the Sound toggle; a playback failure disables audio via the existing path.
+- **Deniability preserved:** SFX fire on player-facing *events*, never on a mutation threshold, and the corruption is gradual and identical every time an event repeats — so hidden depth still gets no sting or announcement (M2/M3 rule). Left/Right stay silent on purpose. This closes the §6 "sound: chiptune-degrading-to-organic" open item procedurally, without a sound designer.
+
+### Implementation note (M5.1 — architecture split for future features)
+Refactored the runtime so future features can land without turning `index.html` into a bottleneck.
+- Added `audio-engine.js`: owns Web Audio graph setup, failure handling, and depth-phased BGM transitions.
+- Added `atmosphere-engine.js`: owns depth→horror mapping, background CSS variable updates, eye twinkle logic, and ambient tentacle overlay drawing.
+- Added `plot-engine.js`: lightweight story-beat system that sits outside the gameplay loop and reacts to state milestones (depth thresholds, dry machine state) without changing mechanics.
+- `index.html` now primarily orchestrates modules + game loop state rather than containing all systems inline.
+
+### Implementation note (M4.2 — token art mutation)
+Closed one of the open visual to-dos: tokens now mutate with depth as a subtle corruption tell.
+- The HUD token indicator and Insert button icon now swap in stages aligned to depth thresholds (`MUTATION_DEPTH`, `MUTATION_DEPTH_MID`, `MUTATION_DEPTH_2`).
+- At shallow depth the machine still shows a normal coin; deeper in, the icon shifts into progressively less-normal glyphs and color/glow treatment.
+- The economy rules are unchanged; this is presentation-only, but it reinforces that depth is changing even though the number is never shown.
 
 ### Implementation note (M4.1 — Act 2 begins to register)
 Started milestone 4 by making the machine change in two new ways: what spawns gets another escalation tier, and the cabinet itself now sounds wrong once the player touches it.
@@ -102,6 +121,8 @@ This is **Milestone 0**. Everything else in the original pitch (corruption meter
 5. **M4 — Full Act 1 + Act 2 start**: multiple mutation stages, ambient sound shift.
    - **M4.1 — Second mutation stage + ambient sound bed** ✅ *current*: added the depth-9 archetype-specific mutation tier and a procedural cabinet hum driven by hidden depth.
 6. **M5 — UI beautification / cabinet presentation pass**: rework the whole visual presentation, cabinet framing, typography, and HUD polish before plot-heavy content starts competing for attention.
+   - **M5.1 — modular audio/atmosphere/plot split** ✅: extracted `audio-engine.js`, `atmosphere-engine.js`, `plot-engine.js` so future features land without bloating `index.html`.
+   - **M5.2 — procedural gameplay SFX** ✅ *current*: discrete one-shot sounds for every event (drop/grab/miss/slip/catch/refund/insert/dry), degrading with hidden depth. No assets; no depth sting.
 7. **M6 — NPC / cult presence**: janitor figure, dialogue barks.
 8. **M7 — Branching ending**: feed it / smash it / walk away.
 
@@ -115,16 +136,20 @@ New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") 
   1. *The machine starts paying.* Catches can refund tries/tokens, and the octopus — the thing that corrupts fastest at ×2 depth — pays best. The player funds their own descent; greed is the cult mechanic. Deeper = more generous, which is exactly backwards for a claw machine, which is the point.
   2. *Inserting a token is an offering.* Each insert = +1 depth. Depth becomes catches + payments; you attune the machine with money as well as wins.
   3. *Tokens are sessions, depth is permanent.* New token never resets depth — the corruption is in the machine, not the visit. Running out of tokens is the natural "walk away?" decision point that M6's endings need.
-  4. *Token art mutates with depth* like the bears do (wet, barnacled, wrong mint year) — cosmetic, composable with any of the above.
+4. *Token art mutates with depth* like the bears do (wet, barnacled, wrong mint year) — ✅ now implemented (HUD + Insert glyph staging).
 - UI beautification scope: cabinet framing, HUD treatment, background atmosphere, button styling, and a much clearer drop-hole target now has its own milestone before NPC/plot work.
 - Art style: pixel art vs. flat vector shapes (placeholder shapes fine through M2)
-- Sound: chiptune-degrading-to-organic — needs a sound designer or royalty-free source pass at M4
+- Sound: chiptune-degrading-to-organic — ✅ implemented procedurally (M4.1 ambient bed + M5.2 event SFX), no assets or sound designer needed
 - Save/progress system — not needed until M4+
 
 ## 7. File index
 - `README.md` — repo overview and how to play/test
-- `DESIGN_DOC.md` — this file
-- `src/index.html` — the game (current: M4.1 — second mutation stage + depth-driven ambient sound bed)
-- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth), incl. depth/mutation/ambience rules
+- `DESIGN_DOC.md` — this file (systems/technical milestones)
+- `LORE.md` — story bible / narrative reference (mechanic→meaning map, acts, endings) — feeds M6/M7
+- `src/index.html` — the game orchestrator (current: M5.2 — wires modules + game loop, triggers event SFX)
+- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth), incl. depth/mutation/ambience/SFX rules
+- `src/audio-engine.js` — depth-phased procedural BGM bed + one-shot gameplay SFX player
+- `src/atmosphere-engine.js` — depth→horror backdrop, eye field, ambient tentacle overlay
+- `src/plot-engine.js` — lightweight story-beat emitter reacting to state milestones
 - `tests/validate.js` — headless physics test suite (`npm test`)
 - `archive/` — superseded prototypes (m0, m1, m1.1), kept for reference

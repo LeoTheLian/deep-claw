@@ -20,8 +20,11 @@ deep-claw/
 ├── DESIGN_DOC.md      ← plot, milestone roadmap, playtest history, design lessons
 ├── package.json
 ├── src/
-│   ├── index.html     ← the game (current milestone: M4.1)
+│   ├── index.html     ← the game (current milestone: M5.2)
 │   └── claw-core.js   ← shared physics constants & pure gameplay functions
+│   ├── audio-engine.js ← depth-phased procedural BGM bed + degrading gameplay SFX
+│   ├── atmosphere-engine.js ← modular backdrop/eye/tentacle atmosphere controller
+│   └── plot-engine.js  ← lightweight plot beat engine (outside core loop)
 ├── tests/
 │   └── validate.js    ← headless physics test suite (runs against claw-core.js)
 └── archive/           ← superseded prototypes, kept for reference
@@ -30,6 +33,10 @@ deep-claw/
 `claw-core.js` is the single source of truth for physics constants and gameplay
 math. The game and the test suite both import it, so a tuning change is
 automatically covered by tests.
+
+`index.html` now acts as an orchestrator that wires modules together. This keeps
+core gameplay untouched while making it safer to evolve music, visual realism,
+and narrative beats independently.
 
 ## Run the tests
 
@@ -43,7 +50,7 @@ prize size), the full grab→carry→deposit cycle for every plush archetype,
 Monte Carlo slip odds per carry, and the hidden depth / mutation / ambience
 rules (thresholds, restraint bounds, floor).
 
-## Current state (through M4.1)
+## Current state (through M5.2)
 
 Core claw mechanic complete and validated:
 - Articulated two-arm claw driven by Matter.js; jaws stop closing on contact with the prize
@@ -52,8 +59,10 @@ Core claw mechanic complete and validated:
 - Prize hole in the bin floor; knocked-in prizes count too
 - Manual carry: you steer the loaded claw yourself and release it over the chute
 - Token economy: a token buys 5 tries, catches can refund a token, running dry is a dead stop
+- Token art now mutates with hidden depth (HUD + Insert icon) as a subtle corruption cue
 - Playable on a phone: responsive canvas, touch-friendly buttons, no accidental page zoom/scroll
 - M4 started: a second mutation stage appears before the overt one, and a procedural ambient hum shifts with hidden depth
+- M5.2 audio: discrete procedural SFX for every event (drop, grab, miss, slip, catch, token clatter, insert) that slowly turn wet and detuned as hidden depth rises — no audio files
 
 And the game has started keeping score in a way it doesn't show you.
 Play long enough and look closely at what comes out of the chute — first
@@ -61,4 +70,4 @@ a small wrongness (`budEye`, `tendril`, or `warp` on bears), then a clearer
 second-stage corruption across all archetypes, then, deeper in, something
 undeniable.
 
-See `DESIGN_DOC.md` for the full roadmap (M4 continues next, then M5 is a full UI beautification pass before plot/NPC work).
+See `DESIGN_DOC.md` for the full roadmap (M5 continues: audio is done; the visual/cabinet beautification pass is next, before plot/NPC work).

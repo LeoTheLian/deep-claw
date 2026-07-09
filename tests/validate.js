@@ -6,7 +6,7 @@
 
 const Matter = require('matter-js');
 const { Engine, World, Bodies, Constraint } = Matter;
-const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
+const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, sfxProfile, SFX_NAMES, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
 
 const { W, H, BIN_LEFT, FLOOR_Y, HOLE_CENTER, HOLE_LEFT, ARM_LEN } = CONFIG;
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -274,6 +274,47 @@ console.log('\n=== TEST E: token economy (M3.2) ===');
   g = applyCatch(g, 'octopus');  // tokens 1, depth 3
   check('funding loop: an octopus catch refills the token you just fed it', g.tokens === 1);
   check('funding loop: but the well is 3 deeper for the round-trip', g.depth === 3);
+}
+
+// =========================================================
+console.log('\n=== TEST F: gameplay SFX descriptors (M5.2) ===');
+{
+  const REQUIRED = ['name', 'wave', 'freqs', 'stepDur', 'attack', 'decay', 'gain', 'lowpassHz', 'detuneCents', 'noiseMix', 'glide'];
+
+  // Every event returns a well-formed descriptor.
+  let allWellFormed = true;
+  for (const name of SFX_NAMES) {
+    const p = sfxProfile(name, 0);
+    const ok = REQUIRED.every((k) => p[k] !== undefined) && Array.isArray(p.freqs) && p.freqs.length > 0 && p.name === name;
+    if (!ok) allWellFormed = false;
+  }
+  check(`every SFX name yields a full descriptor (${SFX_NAMES.length} events)`, allWellFormed, SFX_NAMES.join(', '));
+
+  // Unknown names fall back safely rather than throwing / returning junk.
+  check('unknown event falls back to a valid descriptor', sfxProfile('nope', 0).name === 'drop');
+
+  // Purity: repeated calls never mutate shared base state.
+  const a1 = sfxProfile('catch', 0);
+  const a2 = sfxProfile('catch', 0);
+  check('sfxProfile is pure (depth 0 stable across calls)', a1.freqs[0] === a2.freqs[0] && a1 !== a2 && a1.freqs !== a2.freqs);
+  sfxProfile('catch', CONFIG.MUTATION_DEPTH_2); // corrupt call must not bleed back
+  check('a deep call does not corrupt the depth-0 descriptor', sfxProfile('catch', 0).freqs[0] === a1.freqs[0]);
+
+  // Corruption is monotonic across depth (shallow -> mid -> overt): pitch sinks,
+  // detune/wetness rise, filter darkens, tails smear. Same drift as the ambient
+  // bed, so it never becomes a milestone sting.
+  const c0 = sfxProfile('catch', 0);
+  const cMid = sfxProfile('catch', CONFIG.MUTATION_DEPTH_MID);
+  const cDeep = sfxProfile('catch', CONFIG.MUTATION_DEPTH_2);
+  check('SFX pitch sinks with depth', cMid.freqs[0] < c0.freqs[0] && cDeep.freqs[0] <= cMid.freqs[0], `${c0.freqs[0].toFixed(0)} → ${cMid.freqs[0].toFixed(0)} → ${cDeep.freqs[0].toFixed(0)}`);
+  check('SFX detune grows with depth', cMid.detuneCents > c0.detuneCents && cDeep.detuneCents >= cMid.detuneCents);
+  check('SFX gets wetter with depth (noiseMix up)', cMid.noiseMix > c0.noiseMix && cDeep.noiseMix >= cMid.noiseMix);
+  check('SFX filter darkens with depth', cMid.lowpassHz < c0.lowpassHz && cDeep.lowpassHz <= cMid.lowpassHz);
+  check('SFX tails lengthen with depth', cMid.decay > c0.decay && cDeep.decay >= cMid.decay);
+  check('SFX lowpass never collapses to zero', cDeep.lowpassHz >= 320);
+
+  // Distinct events are actually distinct sounds.
+  check('catch and miss are different sounds', JSON.stringify(sfxProfile('catch', 0).freqs) !== JSON.stringify(sfxProfile('miss', 0).freqs));
 }
 
 // =========================================================

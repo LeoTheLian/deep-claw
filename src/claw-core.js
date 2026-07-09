@@ -164,6 +164,53 @@
     };
   }
 
+  // --- Gameplay SFX (M5.2) ---
+  // Pure descriptor data only, exactly like ambienceProfile: the Web Audio
+  // one-shots in audio-engine.js are built from these numbers, and the tests
+  // lock the contract. Each event is a clean arcade blip at depth 0; the same
+  // event slowly turns wet/detuned/organic as hidden depth rises. This drift is
+  // deliberately *gradual and identical every time the event fires* — it is not
+  // a milestone sting, so it never announces the hidden depth (see M2/M3 rule).
+  //
+  // freqs: one or more tones. A single value is a plain blip; multiple values
+  // are stepped (an up-arp for a reward, a down-glide for a slip when
+  // glide=true). All other fields feed the envelope/filter/oscillator.
+  const SFX_BASE = {
+    // Deliberate actions.
+    drop:    { wave: 'square',   freqs: [520, 300],       stepDur: 0.05, attack: 0.004, decay: 0.14, gain: 0.16, lowpassHz: 2600, detuneCents: 0, noiseMix: 0.04, glide: true },
+    grab:    { wave: 'square',   freqs: [180, 240, 150],  stepDur: 0.035, attack: 0.002, decay: 0.10, gain: 0.20, lowpassHz: 2200, detuneCents: 0, noiseMix: 0.12, glide: false },
+    release: { wave: 'triangle', freqs: [300, 420],       stepDur: 0.045, attack: 0.004, decay: 0.10, gain: 0.12, lowpassHz: 2800, detuneCents: 0, noiseMix: 0.03, glide: true },
+    insert:  { wave: 'triangle', freqs: [440, 660, 880],  stepDur: 0.06, attack: 0.003, decay: 0.16, gain: 0.17, lowpassHz: 2400, detuneCents: 0, noiseMix: 0.05, glide: false },
+    // Consequences.
+    miss:    { wave: 'square',   freqs: [150, 110],       stepDur: 0.05, attack: 0.002, decay: 0.12, gain: 0.15, lowpassHz: 1500, detuneCents: 0, noiseMix: 0.18, glide: true },
+    slip:    { wave: 'sawtooth', freqs: [520, 130],       stepDur: 0.22, attack: 0.003, decay: 0.24, gain: 0.16, lowpassHz: 1800, detuneCents: 0, noiseMix: 0.10, glide: true },
+    catch:   { wave: 'triangle', freqs: [523, 659, 784, 1047], stepDur: 0.07, attack: 0.003, decay: 0.20, gain: 0.19, lowpassHz: 3000, detuneCents: 0, noiseMix: 0.02, glide: false },
+    refund:  { wave: 'square',   freqs: [880, 1175, 988, 1319], stepDur: 0.055, attack: 0.002, decay: 0.16, gain: 0.16, lowpassHz: 3200, detuneCents: 0, noiseMix: 0.06, glide: false },
+    dry:     { wave: 'sine',     freqs: [70, 55],         stepDur: 0.18, attack: 0.006, decay: 0.34, gain: 0.10, lowpassHz: 500, detuneCents: 0, noiseMix: 0.14, glide: true },
+  };
+  const SFX_NAMES = Object.keys(SFX_BASE);
+
+  // Returns a FRESH descriptor for one event at the current depth. Never
+  // mutates the base table. Corruption factor t matches ambienceProfile's, so
+  // sound decays in lockstep with the ambient bed and the mutation art.
+  function sfxProfile(name, depth) {
+    const base = SFX_BASE[name] || SFX_BASE.drop;
+    const t = Math.min(1, Math.max(0, depth) / CONFIG.MUTATION_DEPTH_2);
+    return {
+      name: SFX_BASE[name] ? name : 'drop',
+      wave: base.wave,
+      freqs: base.freqs.map((f) => f * (1 - 0.18 * t)), // pitch sinks deeper in
+      stepDur: base.stepDur,
+      attack: base.attack,
+      decay: base.decay * (1 + 0.6 * t),   // tones smear longer
+      gain: base.gain,
+      lowpassHz: Math.max(320, base.lowpassHz * (1 - 0.55 * t)), // darker
+      detuneCents: base.detuneCents + 26 * t, // pull out of tune
+      noiseMix: Math.min(1, base.noiseMix + 0.4 * t), // grow wet/organic
+      glide: base.glide,
+    };
+  }
+
   // --- Token economy (pure transitions over { tokens, triesLeft, depth }) ---
   // State is a plain object so the game and the tests drive the exact same
   // rules. None of these mutate their argument.
@@ -242,5 +289,5 @@
     ];
   }
 
-  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld };
+  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, sfxProfile, SFX_NAMES, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld };
 });
