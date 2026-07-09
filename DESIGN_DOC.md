@@ -1,8 +1,45 @@
 # The Deep Claw — Project Doc
 *(working title — bikeshed later, not now)*
 
-Last updated: 2026-07-07
-Status: **M4.1 complete — second mutation stage + ambient sound bed. Next: continue M4, then a full UI beautification pass before plot-heavy content.**
+Last updated: 2026-07-08
+Status: **M7 shipped — the game now ends. Running dry branches on how deep you got: walk away (safe) if you never crossed depth 14, or the claw takes you (deep) if you did. Story bible lives in `LORE.md`.**
+
+### Implementation note (M7 — the ending: dead-stop, branched at depth 14)
+The loop had no terminus: depth was uncapped and running dry (0 tries + 0 tokens) just printed "Out of tokens." That dead-stop is now the **ending**, branched on how far you fell — giving the descent a destination and making the octopus/greed loop finally *cost* something.
+- **The arc.** Budget is bounded: **5 tokens total** (one pre-loaded freebie + `START_TOKENS: 4` stash), now **`TRIES_PER_TOKEN: 3`** (was 5). The only way past your budget is the octopus refund — and the octopus is ×2 depth. So restraint runs you dry shallow (**safe**); chasing the paying prize funds you past **depth 14 = `MUTATION_DEPTH_2`**, the point of no return (**deep**). Depth never decreases, so once you cross 14 the eventual dead-stop is always the deep ending.
+- **Pure trigger.** `endingFor(state, clawState)` in `claw-core.js` returns `null` unless dead **and** idle (a claw mid-carry could still drop an octopus and refund), else `'safe'` below 14 / `'deep'` at ≥14. Locked by TEST I. `index.html` calls it each frame (`checkEnding`) and, once, runs the sequence; input is frozen via an `ended` flag.
+- **Two endings** (`#ending` overlay, `runSafeEnding`/`runDeepEnding`). *Safe* — a calm "YOU WALK AWAY" card, the janitor's relieved `endSafe` line, then one last **wrong** line in the machine's glitch font (it followed you a little). *Deep* — "the claw takes you": the readout floods, black "water" rises over the stage, narration types out (*"The claw rises. Empty." → "Then the floor is above you." → "The jaws open over your head."*, reusing the janitor typewriter + `audio.blip`), the janitor's last `endDeep` line, then cut to black. Both offer a reload to play again.
+- **Slip eased a notch** (catching is a touch more forgiving now that tries are scarcer): base `slipRate`s bear `.0002→.00014`, bunny `.0009→.00065`, octopus `.0015→.0011`. TEST C bands still hold (per-carry ≈ bear 5.5% / bunny 22% / octopus 55%).
+- **Janitor.** His `dry` beat was replaced by `endSafe`/`endDeep`, fired from the ending (not `plot.update`); his subtitle bar is raised above the ending overlay so his last words show over it.
+
+### Implementation note (M6.1 — narrative delivery layer: screen readout + janitor voice)
+
+### Implementation note (M6.1 — narrative delivery layer: screen readout + janitor voice)
+The lore existed only in `LORE.md`; nothing surfaced it in play. Added three things, all mechanics-first and asset-free, and **renamed the machine** in-fiction from the placeholder "Depth Charge Deluxe" to **"The Deep Claw"** (marquee + aria-label + docs).
+- **Persistent cabinet readout.** The `#message` line was transient (printed, then wiped to blank after ~1.5s). It's now a fixed LCD-style panel with a small display controller (`screen.show`/`screen.flash`): the **last line always stays lit** (baseline persists; no auto-clear). `showMessage` keeps its call sites but the `ms` arg is now ignored.
+- **Stage 2 / Stage 3 horror interjections.** New pure data in `claw-core.js` (`HORROR_LINES` + `pickHorrorLine(depth, rand)`): once depth ≥ `MUTATION_DEPTH` a Stage-2 pool applies, and ≥ `MUTATION_DEPTH_2` a darker Stage-3 pool. `plot-engine.js` gained a per-frame `tick()` scheduler that, **only while idle and deep enough**, flashes a line on the readout (glitch entrance, holds ≥5s so it's noticed, then reverts to baseline) at a randomized 13–27s cadence. Decoupled from threshold crossings on purpose — it never fires *because* depth changed, so hidden depth stays deniable (M2/M3 rule).
+- **Janitor NPC with procedural text-voice — the plot driver.** New `#janitorBar` — a distinct serif subtitle bar (clearly a person, not the machine) that slides in over the stage and types out char-by-char, with a tiny per-glyph synth "voice" pluck (`audio.blip(depth)`, routed through the existing `sfxBus`, bounded depth-detune, honors the Sound toggle). He is deliberately **rare**: the script is **beat-keyed** (`JANITOR_BARKS` + `janitorBarkFor(beat, spoken)` in `claw-core.js`), one line per named turning point — `firstCatch`, `act2`, `firstPay` (the machine's first refund), `act3`, `dry` — fired once each, in play order, from `plot-engine.js` (act crossings + the dry decision moment drive from `update()`; first-catch/first-pay from `event()`). No time cooldown and no routine chatter; a `speak` queue plays coincident beats back-to-back. He carries the plot instead of narrating every catch.
+- **Known gap (feeds M7):** the game still has **no ending** — depth is uncapped and the loop only terminates on the economic dead-stop (0 tries / 0 tokens). The janitor's `dry` line is currently his last word; the feed/smash/walk-away endings (`LORE.md` §5) hook here next.
+- **Tests:** TEST G locks the horror pools/selector (depth gating, no pool overlap, determinism, purity); TEST H locks the beat-keyed janitor script (every expected beat resolves, once-only per beat, unknown beats are silent, purity). All prior tests (A–F) stay green — additive, no constants moved.
+
+### Implementation note (M5.2 — procedural gameplay SFX)
+The audio layer had only a *continuous* voice — the depth-phased drone/BGM bed. Every discrete moment (drop, grab, miss, slip, catch, refund, insert, running dry) was silent. Added short procedural one-shots for all of them, still with **no audio assets**.
+- **Pure descriptors in `claw-core.js`** (`sfxProfile(name, depth)` + `SFX_NAMES`): a base table of clean arcade blips, plus a depth-driven corruption transform sharing `ambienceProfile`'s normalization (`t = depth / MUTATION_DEPTH_2`). As depth rises the *same* event sinks in pitch, detunes, wettens (a noise layer grows), darkens under a falling lowpass, and its tail smears — "chiptune degrading to organic." TEST F locks that this drift is monotonic and that the function is pure.
+- **One-shot player in `audio-engine.js`** (`play(name, depth)`): builds short-lived oscillator (+ optional noise) → envelope → per-shot lowpass into a dedicated `sfxBus` parallel to the ambient master, so SFX keep their own level. Guards on the same enabled/supported/failed state and respects the Sound toggle; a playback failure disables audio via the existing path.
+- **Deniability preserved:** SFX fire on player-facing *events*, never on a mutation threshold, and the corruption is gradual and identical every time an event repeats — so hidden depth still gets no sting or announcement (M2/M3 rule). Left/Right stay silent on purpose. This closes the §6 "sound: chiptune-degrading-to-organic" open item procedurally, without a sound designer.
+
+### Implementation note (M5.1 — architecture split for future features)
+Refactored the runtime so future features can land without turning `index.html` into a bottleneck.
+- Added `audio-engine.js`: owns Web Audio graph setup, failure handling, and depth-phased BGM transitions.
+- Added `atmosphere-engine.js`: owns depth→horror mapping, background CSS variable updates, eye twinkle logic, and ambient tentacle overlay drawing.
+- Added `plot-engine.js`: lightweight story-beat system that sits outside the gameplay loop and reacts to state milestones (depth thresholds, dry machine state) without changing mechanics.
+- `index.html` now primarily orchestrates modules + game loop state rather than containing all systems inline.
+
+### Implementation note (M4.2 — token art mutation)
+Closed one of the open visual to-dos: tokens now mutate with depth as a subtle corruption tell.
+- The HUD token indicator and Insert button icon now swap in stages aligned to depth thresholds (`MUTATION_DEPTH`, `MUTATION_DEPTH_MID`, `MUTATION_DEPTH_2`).
+- At shallow depth the machine still shows a normal coin; deeper in, the icon shifts into progressively less-normal glyphs and color/glow treatment.
+- The economy rules are unchanged; this is presentation-only, but it reinforces that depth is changing even though the number is never shown.
 
 ### Implementation note (M4.1 — Act 2 begins to register)
 Started milestone 4 by making the machine change in two new ways: what spawns gets another escalation tier, and the cabinet itself now sounds wrong once the player touches it.
@@ -102,29 +139,37 @@ This is **Milestone 0**. Everything else in the original pitch (corruption meter
 5. **M4 — Full Act 1 + Act 2 start**: multiple mutation stages, ambient sound shift.
    - **M4.1 — Second mutation stage + ambient sound bed** ✅ *current*: added the depth-9 archetype-specific mutation tier and a procedural cabinet hum driven by hidden depth.
 6. **M5 — UI beautification / cabinet presentation pass**: rework the whole visual presentation, cabinet framing, typography, and HUD polish before plot-heavy content starts competing for attention.
+   - **M5.1 — modular audio/atmosphere/plot split** ✅: extracted `audio-engine.js`, `atmosphere-engine.js`, `plot-engine.js` so future features land without bloating `index.html`.
+   - **M5.2 — procedural gameplay SFX** ✅: discrete one-shot sounds for every event (drop/grab/miss/slip/catch/refund/insert/dry), degrading with hidden depth. No assets; no depth sting.
 7. **M6 — NPC / cult presence**: janitor figure, dialogue barks.
-8. **M7 — Branching ending**: feed it / smash it / walk away.
+   - **M6.1 — narrative delivery layer** ✅: machine renamed **The Deep Claw**; persistent cabinet readout; Stage 2/3 random Lovecraftian interjections (idle-gated, ≥5s hold, then revert); janitor subtitle bar with procedural per-glyph text-voice; beat-keyed plot-driver bark script. Story bible in `LORE.md`.
+   - *Next for M6:* janitor visual presence (figure/sprite).
+8. **M7 — The ending** ✅ *current*: running dry is the terminus, branched at **depth 14**. Under 14 → **walk away** (safe, with a faint final unease); at/after 14 → **the claw takes you** (deep). Pure `endingFor` locked by TEST I. *(Supersedes the earlier feed/smash/walk three-way sketch with a stronger single deep ending; see `LORE.md` §5.)*
 
 Rule of thumb: don't start the next milestone until the current one is actually fun in isolation.
 
 ## 5. Plot summary (reference — from initial brainstorm)
-New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") at a rundown boardwalk arcade. The machine is a conduit to something dumped in the water beneath the pier by an old cult. Playing it further "attunes" it. Other employees are cult members using winners' toys as offerings. Ending choices: feed it, destroy it, or walk away.
+New hire works the night shift on a cursed claw machine ("The Deep Claw") at a rundown boardwalk arcade. The machine is a conduit to something dumped in the water beneath the pier by an old cult. Playing it further "attunes" it. Other employees are cult members using winners' toys as offerings. *Implemented ending (M7):* the original feed/destroy/walk three-way was replaced by a depth-branched terminus — run dry before depth 14 and you walk away (safe); cross 14 and the eventual dead-stop is the claw taking you (deep).
 
 ## 6. Open questions / decisions for later
 - **Token economy (under design, not implemented).** One token = 5 tries; out of tokens → insert another. Candidate links to the depth meter, roughly in order of preference:
   1. *The machine starts paying.* Catches can refund tries/tokens, and the octopus — the thing that corrupts fastest at ×2 depth — pays best. The player funds their own descent; greed is the cult mechanic. Deeper = more generous, which is exactly backwards for a claw machine, which is the point.
   2. *Inserting a token is an offering.* Each insert = +1 depth. Depth becomes catches + payments; you attune the machine with money as well as wins.
   3. *Tokens are sessions, depth is permanent.* New token never resets depth — the corruption is in the machine, not the visit. Running out of tokens is the natural "walk away?" decision point that M6's endings need.
-  4. *Token art mutates with depth* like the bears do (wet, barnacled, wrong mint year) — cosmetic, composable with any of the above.
+4. *Token art mutates with depth* like the bears do (wet, barnacled, wrong mint year) — ✅ now implemented (HUD + Insert glyph staging).
 - UI beautification scope: cabinet framing, HUD treatment, background atmosphere, button styling, and a much clearer drop-hole target now has its own milestone before NPC/plot work.
 - Art style: pixel art vs. flat vector shapes (placeholder shapes fine through M2)
-- Sound: chiptune-degrading-to-organic — needs a sound designer or royalty-free source pass at M4
+- Sound: chiptune-degrading-to-organic — ✅ implemented procedurally (M4.1 ambient bed + M5.2 event SFX), no assets or sound designer needed
 - Save/progress system — not needed until M4+
 
 ## 7. File index
 - `README.md` — repo overview and how to play/test
-- `DESIGN_DOC.md` — this file
-- `src/index.html` — the game (current: M4.1 — second mutation stage + depth-driven ambient sound bed)
-- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth), incl. depth/mutation/ambience rules
+- `DESIGN_DOC.md` — this file (systems/technical milestones)
+- `LORE.md` — story bible / narrative reference (mechanic→meaning map, acts, endings) — feeds M6/M7
+- `src/index.html` — the game orchestrator (current: M5.2 — wires modules + game loop, triggers event SFX)
+- `src/claw-core.js` — shared physics constants + pure gameplay functions (single source of truth), incl. depth/mutation/ambience/SFX rules
+- `src/audio-engine.js` — depth-phased procedural BGM bed + one-shot gameplay SFX player
+- `src/atmosphere-engine.js` — depth→horror backdrop, eye field, ambient tentacle overlay
+- `src/plot-engine.js` — lightweight story-beat emitter reacting to state milestones
 - `tests/validate.js` — headless physics test suite (`npm test`)
 - `archive/` — superseded prototypes (m0, m1, m1.1), kept for reference

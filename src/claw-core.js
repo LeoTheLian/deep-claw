@@ -52,8 +52,8 @@
     // A closed loop: you pay to descend, descending pays you back, and the
     // only exit is refusing the money. Inserting is an offering (+depth);
     // the octopus — the ×2 "of the deep" prize — is the one that pays.
-    TRIES_PER_TOKEN: 5,
-    START_TOKENS: 4,
+    TRIES_PER_TOKEN: 3,
+    START_TOKENS: 4,   // + 1 pre-loaded freebie set = 5 tokens total to spend
     INSERT_DEPTH: 1,           // each token you feed it deepens the well by one
     REFUND: { octopus: 1 },    // the machine bribes you toward the deep
   };
@@ -164,6 +164,119 @@
     };
   }
 
+  // --- Gameplay SFX (M5.2) ---
+  // Pure descriptor data only, exactly like ambienceProfile: the Web Audio
+  // one-shots in audio-engine.js are built from these numbers, and the tests
+  // lock the contract. Each event is a clean arcade blip at depth 0; the same
+  // event slowly turns wet/detuned/organic as hidden depth rises. This drift is
+  // deliberately *gradual and identical every time the event fires* — it is not
+  // a milestone sting, so it never announces the hidden depth (see M2/M3 rule).
+  //
+  // freqs: one or more tones. A single value is a plain blip; multiple values
+  // are stepped (an up-arp for a reward, a down-glide for a slip when
+  // glide=true). All other fields feed the envelope/filter/oscillator.
+  const SFX_BASE = {
+    // Deliberate actions.
+    drop:    { wave: 'square',   freqs: [520, 300],       stepDur: 0.05, attack: 0.004, decay: 0.14, gain: 0.16, lowpassHz: 2600, detuneCents: 0, noiseMix: 0.04, glide: true },
+    grab:    { wave: 'square',   freqs: [180, 240, 150],  stepDur: 0.035, attack: 0.002, decay: 0.10, gain: 0.20, lowpassHz: 2200, detuneCents: 0, noiseMix: 0.12, glide: false },
+    release: { wave: 'triangle', freqs: [300, 420],       stepDur: 0.045, attack: 0.004, decay: 0.10, gain: 0.12, lowpassHz: 2800, detuneCents: 0, noiseMix: 0.03, glide: true },
+    insert:  { wave: 'triangle', freqs: [440, 660, 880],  stepDur: 0.06, attack: 0.003, decay: 0.16, gain: 0.17, lowpassHz: 2400, detuneCents: 0, noiseMix: 0.05, glide: false },
+    // Consequences.
+    miss:    { wave: 'square',   freqs: [150, 110],       stepDur: 0.05, attack: 0.002, decay: 0.12, gain: 0.15, lowpassHz: 1500, detuneCents: 0, noiseMix: 0.18, glide: true },
+    slip:    { wave: 'sawtooth', freqs: [520, 130],       stepDur: 0.22, attack: 0.003, decay: 0.24, gain: 0.16, lowpassHz: 1800, detuneCents: 0, noiseMix: 0.10, glide: true },
+    catch:   { wave: 'triangle', freqs: [523, 659, 784, 1047], stepDur: 0.07, attack: 0.003, decay: 0.20, gain: 0.19, lowpassHz: 3000, detuneCents: 0, noiseMix: 0.02, glide: false },
+    refund:  { wave: 'square',   freqs: [880, 1175, 988, 1319], stepDur: 0.055, attack: 0.002, decay: 0.16, gain: 0.16, lowpassHz: 3200, detuneCents: 0, noiseMix: 0.06, glide: false },
+    dry:     { wave: 'sine',     freqs: [70, 55],         stepDur: 0.18, attack: 0.006, decay: 0.34, gain: 0.10, lowpassHz: 500, detuneCents: 0, noiseMix: 0.14, glide: true },
+  };
+  const SFX_NAMES = Object.keys(SFX_BASE);
+
+  // Returns a FRESH descriptor for one event at the current depth. Never
+  // mutates the base table. Corruption factor t matches ambienceProfile's, so
+  // sound decays in lockstep with the ambient bed and the mutation art.
+  function sfxProfile(name, depth) {
+    const base = SFX_BASE[name] || SFX_BASE.drop;
+    const t = Math.min(1, Math.max(0, depth) / CONFIG.MUTATION_DEPTH_2);
+    return {
+      name: SFX_BASE[name] ? name : 'drop',
+      wave: base.wave,
+      freqs: base.freqs.map((f) => f * (1 - 0.18 * t)), // pitch sinks deeper in
+      stepDur: base.stepDur,
+      attack: base.attack,
+      decay: base.decay * (1 + 0.6 * t),   // tones smear longer
+      gain: base.gain,
+      lowpassHz: Math.max(320, base.lowpassHz * (1 - 0.55 * t)), // darker
+      detuneCents: base.detuneCents + 26 * t, // pull out of tune
+      noiseMix: Math.min(1, base.noiseMix + 0.4 * t), // grow wet/organic
+      glide: base.glide,
+    };
+  }
+
+  // --- Cabinet screen horror interjections (Act 2 / Act 3) ---
+  // Lines the readout surfaces once the well is deep enough, then reverts.
+  // stage2 (depth >= MUTATION_DEPTH): deniable — could be a glitchy attract
+  // slogan. stage3 (depth >= MUTATION_DEPTH_2): the machine stops pretending.
+  // No line names depth or a mutation; the horror stays in the mundane framing.
+  const HORROR_LINES = {
+    stage2: [
+      'PLAYER 1 IS STILL PLAYING',
+      'THANK YOU FOR FEEDING',
+      'IT REMEMBERS YOUR HANDS',
+      'THE WATER IS LISTENING',
+      'PLEASE DO NOT LOOK DOWN',
+      'ONE MORE. JUST ONE MORE.',
+    ],
+    stage3: [
+      'IT IS AWAKE NOW',
+      'YOU ARE VERY DEEP',
+      'THE PRIZES ARE PIECES OF IT',
+      'DO NOT UNPLUG THE MACHINE',
+      'IT IS PAYING YOU. WHY.',
+      'THERE IS NO BOTTOM',
+    ],
+  };
+
+  // Pure selector: returns a line for the current depth's stage, or null below
+  // Stage 2. Takes an injected rand() so tests are deterministic (like rollWrongness).
+  function pickHorrorLine(depth, rand) {
+    const r = typeof rand === 'function' ? rand : Math.random;
+    let pool = null;
+    if (depth >= CONFIG.MUTATION_DEPTH_2) pool = HORROR_LINES.stage3;
+    else if (depth >= CONFIG.MUTATION_DEPTH) pool = HORROR_LINES.stage2;
+    if (!pool) return null;
+    return pool[Math.floor(r() * pool.length)];
+  }
+
+  // --- Janitor barks (M6 NPC voice) ---
+  // A person, not the machine — and the PLOT DRIVER. He is deliberately rare:
+  // he speaks only at turning points, one line per beat, once each, in story
+  // order. No routine chatter (catches/inserts are silent). Each bark is keyed
+  // to a named story beat the game fires at the moment it happens:
+  //   firstCatch — the opening; you've just won your first prize
+  //   act2       — depth crosses MUTATION_DEPTH; the wrongness begins
+  //   firstPay   — the machine refunds you for the first time (it shouldn't)
+  //   act3       — depth crosses MUTATION_DEPTH_2; it stops pretending
+  //   endSafe    — ran dry before 14: his relief, and his warning
+  //   endDeep    — ran dry at/after 14: the last thing you hear
+  const JANITOR_BARKS = [
+    { beat: 'firstCatch', text: "You're good at this." },
+    { beat: 'act2',       text: "The old owner played it every night. Said it kept the water quiet." },
+    { beat: 'firstPay',   text: "It started paying you, didn't it. Machines don't do that." },
+    { beat: 'act3',       text: "Somebody has to hold it down. He did it till his hands gave out." },
+    { beat: 'endSafe',    text: "Go home. You got out light — most don't." },
+    { beat: 'endDeep',    text: "Nobody's holding it down now. You had to keep going." },
+  ];
+
+  // Pure: the bark for a beat if it hasn't been spoken yet, else null. Order is
+  // enforced by the game firing beats in play order; this just guards no-repeat.
+  function janitorBarkFor(beat, spokenBeats) {
+    const spoken = spokenBeats || [];
+    if (spoken.indexOf(beat) !== -1) return null;
+    for (let i = 0; i < JANITOR_BARKS.length; i++) {
+      if (JANITOR_BARKS[i].beat === beat) return JANITOR_BARKS[i];
+    }
+    return null;
+  }
+
   // --- Token economy (pure transitions over { tokens, triesLeft, depth }) ---
   // State is a plain object so the game and the tests drive the exact same
   // rules. None of these mutate their argument.
@@ -203,6 +316,19 @@
     };
   }
 
+  // The ending. Fires only at the true dead-stop: no tries, no tokens, and the
+  // claw settled (a claw still mid-carry could drop an octopus in the chute and
+  // refund a token — so we wait for idle). Branch on how deep you got:
+  //   'safe' — ran dry before the point of no return; you get to walk away.
+  //   'deep' — ran dry at/after MUTATION_DEPTH_2 (14); it takes you.
+  // Depth never decreases, so crossing 14 makes the eventual end always 'deep'.
+  // Returns null while play can still continue.
+  function endingFor(state, clawState) {
+    const dead = state.triesLeft <= 0 && state.tokens <= 0;
+    if (!dead || clawState !== 'idle') return null;
+    return state.depth >= CONFIG.MUTATION_DEPTH_2 ? 'deep' : 'safe';
+  }
+
   // Multiply a #rrggbb color's channels by scale (0..1).
   function shadeColor(hex, scale) {
     const n = parseInt(hex.slice(1), 16);
@@ -215,15 +341,15 @@
   function makeArchetypes(Bodies) {
     return [
       {
-        key: 'bear', slipRate: 0.0002,
+        key: 'bear', slipRate: 0.00014,
         spawn: (x, y) => Bodies.rectangle(x, y, 34, 34, { chamfer: { radius: 6 }, density: 0.0018, friction: 0.6, restitution: 0.1 }),
       },
       {
-        key: 'bunny', slipRate: 0.0009,
+        key: 'bunny', slipRate: 0.00065,
         spawn: (x, y) => Bodies.rectangle(x, y, 28, 42, { chamfer: { radius: 8 }, density: 0.0014, friction: 0.4, restitution: 0.2 }),
       },
       {
-        key: 'octopus', slipRate: 0.0015,
+        key: 'octopus', slipRate: 0.0011,
         spawn: (x, y) => Bodies.circle(x, y, 19, { density: 0.0035, friction: 0.25, restitution: 0.3 }),
       },
     ];
@@ -242,5 +368,5 @@
     ];
   }
 
-  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld };
+  return { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, sfxProfile, SFX_NAMES, HORROR_LINES, pickHorrorLine, JANITOR_BARKS, janitorBarkFor, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, endingFor, makeArchetypes, makeStaticWorld };
 });

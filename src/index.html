@@ -209,6 +209,7 @@
   }
 
   #stageWrap {
+    position: relative;
     border-radius: 16px;
     padding: 12px;
     background: linear-gradient(180deg, #172734 0%, #0d1a24 100%);
@@ -217,6 +218,131 @@
       inset 0 0 0 1px rgba(255, 255, 255, 0.08),
       inset 0 -12px 24px rgba(0, 0, 0, 0.2);
   }
+
+  /* Janitor speech — a person, not the machine. Deliberately unlike the LCD:
+     warm paper-white, upright serif, slides up over the base of the scene. */
+  #janitorBar {
+    position: absolute;
+    z-index: 6; /* above the ending overlay so his last words show over it */
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(16, 13, 10, 0.96) 100%);
+    border: 1px solid rgba(214, 196, 158, 0.5);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    color: #e7dcc4;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: left;
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
+    transition: opacity 260ms ease-out, transform 260ms ease-out;
+  }
+  #janitorBar.show { opacity: 1; transform: translateY(0); }
+  #janitorBar .jspeaker {
+    display: block;
+    font-family: 'Courier New', ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.22em;
+    color: #b7a279;
+    margin-bottom: 3px;
+  }
+  #janitorBar .jtext::after {
+    content: '▋';
+    margin-left: 1px;
+    opacity: 0.55;
+    animation: caretBlink 900ms steps(1) infinite;
+  }
+  #janitorBar.done .jtext::after { content: ''; }
+  @keyframes caretBlink { 50% { opacity: 0; } }
+
+  /* --- The ending overlay --- */
+  #ending {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: none;
+    overflow: hidden;
+    border-radius: 22px;
+    background: rgba(6, 12, 18, 0.86);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    transition: opacity 900ms ease-out, background 1200ms ease-out;
+  }
+  #ending.show { display: block; opacity: 1; }
+  /* Black "water" that rises from the floor during the deep ending. */
+  #endingWater {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 0;
+    background: linear-gradient(180deg, rgba(2,10,14,0.72) 0%, #01060a 60%, #000 100%);
+    box-shadow: 0 -8px 30px rgba(0,0,0,0.7), inset 0 14px 30px rgba(80,150,170,0.12);
+    transition: height 3600ms cubic-bezier(0.4, 0, 0.7, 1);
+  }
+  #ending.rising #endingWater { height: 100%; }
+  #endingInner {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+  }
+  #endingTitle {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity 1200ms ease-out;
+  }
+  #endingBody {
+    max-width: 30ch;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 3em;
+    opacity: 0;
+    transition: opacity 1200ms ease-out;
+  }
+  #ending.reveal #endingTitle, #ending.reveal #endingBody { opacity: 1; }
+  /* The last wrongness on the way out — same LCD glitch language as the readout. */
+  #endingOmen {
+    min-height: 1.2em;
+    font-family: 'Courier New', ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: #e6c77f;
+    text-shadow: 0 0 8px rgba(230, 199, 127, 0.5);
+    opacity: 0;
+  }
+  #ending.omen #endingOmen {
+    opacity: 1;
+    animation: screenGlitch 0.5s steps(2, end) 1;
+  }
+  #endingBtn {
+    margin-top: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 900ms ease-out;
+  }
+  #ending.offer #endingBtn { opacity: 0.85; pointer-events: auto; }
+  #ending.offer #endingBtn:hover { opacity: 1; }
+  /* Safe: cool, dim, survivable. */
+  #ending.safe { background: rgba(9, 20, 26, 0.9); }
+  #ending.safe #endingTitle { color: #9fe6cf; text-shadow: 0 0 18px rgba(127,230,200,0.35); }
+  #ending.safe #endingBody { color: #cfe0d8; }
+  /* Deep: it takes you. */
+  #ending.deep #endingTitle { color: #e7d2b0; text-shadow: 0 0 20px rgba(210,150,90,0.4); }
+  #ending.deep #endingBody { color: #d7c3a6; }
 
   #stage {
     display: block;
@@ -245,7 +371,51 @@
   #hud span.count { color: var(--accent); font-weight: 700; }
   #hud span.out { color: var(--warn); }
   #hud span.msg { color: var(--warn); font-weight: bold; }
-  #message { min-height: 16px; margin-top: 3px; }
+  /* Cabinet readout — a fixed LCD panel. The last line always stays lit. */
+  #message {
+    margin-top: 8px;
+    min-height: 18px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: #06121a;
+    border: 1px solid rgba(120, 220, 246, 0.26);
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.62), inset 0 0 3px rgba(110, 220, 246, 0.14);
+    font-family: 'Courier New', ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: #7fe6c8;
+    text-shadow: 0 0 6px rgba(127, 230, 200, 0.42);
+    text-align: center;
+    transition: color 200ms ease-out;
+  }
+  /* A wrong message surfacing: glitch entrance, then it sits in an off-hue until it reverts. */
+  #message.flicker {
+    color: #e6c77f;
+    text-shadow: 0 0 8px rgba(230, 199, 127, 0.5);
+    animation: screenGlitch 0.5s steps(2, end) 1;
+  }
+  @keyframes screenGlitch {
+    0% { opacity: 0.15; transform: translateX(-2px); }
+    25% { opacity: 1; transform: translateX(2px); }
+    45% { opacity: 0.45; transform: translateX(-1px); }
+    70% { opacity: 1; transform: translateX(1px); }
+    100% { opacity: 1; transform: none; }
+  }
+  #plotHint {
+    min-height: 14px;
+    margin-top: 4px;
+    font-size: 11px;
+    color: #7e9aad;
+    letter-spacing: 0.02em;
+  }
+  #tokenGlyph {
+    display: inline-block;
+    min-width: 1.2em;
+    margin-left: 4px;
+    color: #f2d0a4;
+    filter: drop-shadow(0 0 4px rgba(236, 194, 135, 0.3));
+    transition: color 260ms ease-out, filter 260ms ease-out, transform 260ms ease-out;
+  }
 
   #controls {
     margin-top: 10px;
@@ -327,16 +497,21 @@
     <span class="bg-tentacle t5"></span>
   </div>
 </div>
-<div id="cabinet" aria-label="Depth Charge Deluxe cabinet">
-  <div id="marquee">Depth Charge Deluxe</div>
+<div id="cabinet" aria-label="The Deep Claw cabinet">
+  <div id="marquee">The Deep Claw</div>
   <div id="stageWrap">
     <canvas id="stage" width="480" height="400"></canvas>
+    <div id="janitorBar" aria-live="polite">
+      <span class="jspeaker">JANITOR</span>
+      <span class="jtext"></span>
+    </div>
   </div>
   <div id="hud">
     Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp;
-    Tries: <span class="count" id="tries">5</span> &nbsp;|&nbsp;
-    Tokens: <span class="count" id="tokens">4</span>
+    Tries: <span class="count" id="tries">3</span> &nbsp;|&nbsp;
+    Tokens: <span class="count" id="tokens">4</span><span id="tokenGlyph" aria-hidden="true"> 🪙</span>
     <div id="message" class="msg"></div>
+    <div id="plotHint" aria-live="polite"></div>
   </div>
   <div id="controls">
     <button id="left">◀ Left</button>
@@ -350,8 +525,22 @@
     <div class="legend-item"><span class="swatch" style="background:#e8e0d8"></span> Bunny — tall, tippy</div>
     <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Octopus — round, heavy, slippery</div>
   </div>
+
+  <!-- The ending. Covers the whole cabinet when the machine runs dry. -->
+  <div id="ending" aria-hidden="true">
+    <div id="endingWater"></div>
+    <div id="endingInner">
+      <div id="endingTitle"></div>
+      <div id="endingBody"></div>
+      <div id="endingOmen"></div>
+      <button id="endingBtn"></button>
+    </div>
+  </div>
 </div>
 
+<script src="./audio-engine.js"></script>
+<script src="./atmosphere-engine.js"></script>
+<script src="./plot-engine.js"></script>
 <script>
 // ---------------------------------------------------------
 // THE DEEP CLAW — main game (M4 start: second mutation stage + ambience bed)
@@ -364,17 +553,23 @@
 // ---------------------------------------------------------
 
 const { Engine, World, Bodies, Body, Constraint } = Matter;
-const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, ambienceProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = ClawCore;
+const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, ambienceProfile, sfxProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, endingFor, makeArchetypes, makeStaticWorld } = ClawCore;
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const countEl = document.getElementById('count');
 const triesEl = document.getElementById('tries');
 const tokensEl = document.getElementById('tokens');
+const tokenGlyphEl = document.getElementById('tokenGlyph');
 const messageEl = document.getElementById('message');
+const plotHintEl = document.getElementById('plotHint');
 const soundBtn = document.getElementById('sound');
-const bgFx = document.getElementById('bgFX');
 const bgEyes = document.getElementById('bgEyes');
+const endingEl = document.getElementById('ending');
+const endingTitleEl = document.getElementById('endingTitle');
+const endingBodyEl = document.getElementById('endingBody');
+const endingOmenEl = document.getElementById('endingOmen');
+const endingBtn = document.getElementById('endingBtn');
 
 const { W, H, BIN_LEFT, BIN_RIGHT, FLOOR_Y, HOLE_LEFT, HOLE_RIGHT, HOLE_CENTER, ARM_LEN } = CONFIG;
 
@@ -383,26 +578,6 @@ const engine = Engine.create();
 engine.gravity.y = 1;
 const world = engine.world;
 World.add(world, makeStaticWorld(Bodies));
-
-const audioState = {
-  enabled: true,
-  supported: !!(window.AudioContext || window.webkitAudioContext),
-  failed: false,
-  ctx: null,
-  master: null,
-  lowpass: null,
-  humA: null,
-  humB: null,
-  humGainA: null,
-  humGainB: null,
-  pulse: null,
-  pulseGain: null,
-  wobble: null,
-  wobbleDepth: null,
-  lastDepth: null,
-  lastPhase: null,
-  lastStep: null,
-};
 
 function bgmPhaseProfile(depth, timeSec) {
   const phaseDefs = depth >= CONFIG.MUTATION_DEPTH_2
@@ -463,6 +638,19 @@ function bgmPhaseProfile(depth, timeSec) {
   return { ...phaseDefs, step, leadHz, harmonyHz, pulseHz };
 }
 
+const audio = DeepClawAudio.createAudioController({
+  soundBtn,
+  ambienceProfile,
+  getPhaseProfile: bgmPhaseProfile,
+  sfxProfile,
+});
+
+const atmosphere = DeepClawAtmosphere.createAtmosphereController({
+  rootStyle: document.documentElement.style,
+  bgEyes,
+  config: CONFIG,
+});
+
 // --- Economy + hidden depth ---
 // econ.depth is hidden — never in the HUD, never in a message. It only
 // leaks out through what spawns and how dark it gets. econ.tokens and
@@ -472,73 +660,8 @@ const econ = {
   triesLeft: CONFIG.TRIES_PER_TOKEN,
   depth: 0,
 };
-let lastBackdropKey = '';
-const eyeField = {
-  nodes: [],
-  nextShuffleAt: 0,
-};
 
-function randBetween(min, max) {
-  return min + Math.random() * (max - min);
-}
-
-function initBackgroundEyes() {
-  if (!bgEyes || eyeField.nodes.length > 0) return;
-  const poolSize = 12;
-  for (let i = 0; i < poolSize; i++) {
-    const eye = document.createElement('span');
-    eye.className = 'bg-eye';
-    bgEyes.appendChild(eye);
-    eyeField.nodes.push(eye);
-  }
-}
-
-function shuffleBackgroundEyes(horror, timeSec) {
-  if (!bgEyes || eyeField.nodes.length === 0) return;
-  if (timeSec < eyeField.nextShuffleAt) return;
-
-  const maxVisible = Math.max(1, Math.floor(1 + horror * 9));
-  const fadeOutChance = 0.22 + horror * 0.34;
-  const appearChance = 0.2 + horror * 0.72;
-  let visibleNow = eyeField.nodes.reduce((n, eye) => n + (eye.classList.contains('active') ? 1 : 0), 0);
-
-  for (let i = 0; i < eyeField.nodes.length; i++) {
-    const eye = eyeField.nodes[i];
-    const reappearAt = Number(eye.dataset.reappearAt || '0');
-
-    if (eye.classList.contains('active')) {
-      if (Math.random() < fadeOutChance) {
-        eye.classList.remove('active');
-        eye.dataset.reappearAt = (timeSec + randBetween(0.16, 1.2 - horror * 0.6)).toFixed(2);
-        visibleNow = Math.max(0, visibleNow - 1);
-      }
-      continue;
-    }
-
-    if (visibleNow >= maxVisible || timeSec < reappearAt || Math.random() > appearChance) {
-      continue;
-    }
-
-    const x = randBetween(8, 92);
-    const y = randBetween(8, 88);
-    const w = randBetween(24, 66);
-    const h = w * randBetween(0.5, 0.72);
-    const scale = randBetween(0.74, 1.42 + horror * 0.38);
-    const eyeOpacity = Math.min(0.98, (0.04 + Math.random() * 0.11) * (0.24 + horror * 1.9));
-
-    eye.style.left = `${x.toFixed(2)}%`;
-    eye.style.top = `${y.toFixed(2)}%`;
-    eye.style.width = `${w.toFixed(1)}px`;
-    eye.style.height = `${h.toFixed(1)}px`;
-    eye.style.setProperty('--eye-s', scale.toFixed(3));
-    eye.style.setProperty('--eye-o', eyeOpacity.toFixed(3));
-    eye.classList.add('active');
-    visibleNow++;
-  }
-
-  // Twinkle cadence: sparse and gentle at low depth, restless at high depth.
-  eyeField.nextShuffleAt = timeSec + randBetween(0.14, Math.max(0.26, 0.88 - horror * 0.54));
-}
+let ended = false; // set once the machine runs dry and the ending fires
 
 // --- Prizes ---
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -554,7 +677,6 @@ function spawnPrize() {
   return body;
 }
 for (let i = 0; i < 5; i++) spawnPrize();
-initBackgroundEyes();
 
 // --- Claw ---
 const claw = {
@@ -587,6 +709,19 @@ function updateArmPose() {
 
 let prizesCaught = 0;
 
+function tokenArt(depth) {
+  if (depth >= CONFIG.MUTATION_DEPTH_2) {
+    return { glyph: '◉', color: '#d3f3f4', glow: 'rgba(138, 225, 231, 0.46)', scale: 1.06, label: 'Insert ◉' };
+  }
+  if (depth >= CONFIG.MUTATION_DEPTH_MID) {
+    return { glyph: '◎', color: '#d7c7f4', glow: 'rgba(173, 139, 235, 0.34)', scale: 1.03, label: 'Insert ◎' };
+  }
+  if (depth >= CONFIG.MUTATION_DEPTH) {
+    return { glyph: '◍', color: '#efc9d8', glow: 'rgba(240, 183, 208, 0.32)', scale: 1.01, label: 'Insert ◍' };
+  }
+  return { glyph: '🪙', color: '#f2d0a4', glow: 'rgba(236, 194, 135, 0.3)', scale: 1, label: 'Insert 🪙' };
+}
+
 // --- HUD ---
 function updateHud() {
   countEl.textContent = prizesCaught;
@@ -596,6 +731,19 @@ function updateHud() {
   triesEl.classList.toggle('out', spent);
   tokensEl.classList.toggle('out', spent && econ.tokens <= 0);
   insertBtn.disabled = !(spent && econ.tokens > 0);
+
+  const art = tokenArt(econ.depth);
+  if (tokenGlyphEl) {
+    tokenGlyphEl.textContent = ` ${art.glyph}`;
+    tokenGlyphEl.style.color = art.color;
+    tokenGlyphEl.style.filter = `drop-shadow(0 0 4px ${art.glow})`;
+    tokenGlyphEl.style.transform = `scale(${art.scale})`;
+  }
+  if (insertBtn && insertBtn.textContent !== art.label) {
+    insertBtn.textContent = art.label;
+  }
+
+  plot.update(econ, claw.state);
 }
 
 // --- Input ---
@@ -609,10 +757,10 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 function bindHold(id, code) {
   const el = document.getElementById(id);
-  el.addEventListener('mousedown', () => { keys[code] = true; ensureAmbienceAudio(); });
+  el.addEventListener('mousedown', () => { keys[code] = true; audio.ensure(econ.depth); });
   el.addEventListener('mouseup', () => keys[code] = false);
   el.addEventListener('mouseleave', () => keys[code] = false);
-  el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; ensureAmbienceAudio(); }, { passive: false });
+  el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[code] = true; audio.ensure(econ.depth); }, { passive: false });
   el.addEventListener('touchend', (e) => { e.preventDefault(); keys[code] = false; }, { passive: false });
   el.addEventListener('touchcancel', () => keys[code] = false);
 }
@@ -622,147 +770,15 @@ const dropBtn = document.getElementById('drop');
 const insertBtn = document.getElementById('insert');
 dropBtn.addEventListener('click', dropOrRelease);
 insertBtn.addEventListener('click', insertTokenAction);
-soundBtn.addEventListener('click', toggleSound);
-
-if (!audioState.supported) {
-  soundBtn.disabled = true;
-  soundBtn.textContent = 'Sound: N/A';
-}
-
-function ensureAmbienceAudio() {
-  if (!audioState.enabled || !audioState.supported || audioState.failed) return;
-
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!audioState.ctx) {
-      const ctx = new AudioCtx();
-      const master = ctx.createGain();
-      const lowpass = ctx.createBiquadFilter();
-      const humA = ctx.createOscillator();
-      const humB = ctx.createOscillator();
-      const humGainA = ctx.createGain();
-      const humGainB = ctx.createGain();
-      const pulse = ctx.createOscillator();
-      const pulseGain = ctx.createGain();
-      const wobble = ctx.createOscillator();
-      const wobbleDepth = ctx.createGain();
-
-      humA.type = 'triangle';
-      humB.type = 'sine';
-      pulse.type = 'triangle';
-      wobble.type = 'sine';
-      lowpass.type = 'lowpass';
-      humGainA.gain.value = 0;
-      humGainB.gain.value = 0;
-      pulseGain.gain.value = 0;
-      master.gain.value = 0;
-      wobbleDepth.gain.value = 0;
-
-      wobble.connect(wobbleDepth);
-      wobbleDepth.connect(humA.frequency);
-      wobbleDepth.connect(humB.frequency);
-      wobbleDepth.connect(pulse.frequency);
-      humA.connect(humGainA);
-      humB.connect(humGainB);
-      pulse.connect(pulseGain);
-      humGainA.connect(lowpass);
-      humGainB.connect(lowpass);
-      pulseGain.connect(lowpass);
-      lowpass.connect(master);
-      master.connect(ctx.destination);
-
-      humA.start();
-      humB.start();
-      pulse.start();
-      wobble.start();
-
-      audioState.ctx = ctx;
-      audioState.master = master;
-      audioState.lowpass = lowpass;
-      audioState.humA = humA;
-      audioState.humB = humB;
-      audioState.humGainA = humGainA;
-      audioState.humGainB = humGainB;
-      audioState.pulse = pulse;
-      audioState.pulseGain = pulseGain;
-      audioState.wobble = wobble;
-      audioState.wobbleDepth = wobbleDepth;
-      audioState.lastDepth = null;
-      audioState.lastPhase = null;
-      audioState.lastStep = null;
-    }
-
-    if (audioState.ctx.state === 'suspended') {
-      audioState.ctx.resume();
-    }
-
-    updateAmbienceAudio(true);
-  } catch (err) {
-    disableAmbienceAudio('Sound: Error');
-    console.warn('Deep Claw ambience audio disabled after init failure.', err);
-  }
-}
-
-function updateAmbienceAudio(force = false) {
-  if (!audioState.ctx || !audioState.enabled || audioState.failed) return;
-
-  try {
-    const now = audioState.ctx.currentTime;
-    const profile = ambienceProfile(econ.depth);
-    const bgm = bgmPhaseProfile(econ.depth, now);
-    if (!force && audioState.lastDepth === econ.depth && audioState.lastPhase === bgm.phase && audioState.lastStep === bgm.step) return;
-
-    if (audioState.humA.type !== bgm.leadType) audioState.humA.type = bgm.leadType;
-    if (audioState.humB.type !== bgm.harmonyType) audioState.humB.type = bgm.harmonyType;
-    if (audioState.pulse.type !== bgm.pulseType) audioState.pulse.type = bgm.pulseType;
-
-    audioState.humA.frequency.setTargetAtTime(bgm.leadHz, now, 0.24);
-    audioState.humB.frequency.setTargetAtTime(bgm.harmonyHz, now, 0.27);
-    audioState.pulse.frequency.setTargetAtTime(bgm.pulseHz, now, 0.18);
-    audioState.wobble.frequency.setTargetAtTime(profile.wobbleHz, now, 0.4);
-    audioState.wobbleDepth.gain.setTargetAtTime(0.8 + profile.detuneHz * 0.35, now, 0.4);
-    audioState.humA.detune.setTargetAtTime(0, now, 0.32);
-    audioState.humB.detune.setTargetAtTime(-bgm.detuneCents, now, 0.34);
-    audioState.pulse.detune.setTargetAtTime(bgm.detuneCents * 0.5, now, 0.34);
-    audioState.lowpass.frequency.setTargetAtTime(Math.max(320, profile.lowpassHz + bgm.lowpassBias), now, 0.4);
-    audioState.humGainA.gain.setTargetAtTime(profile.gain * bgm.gainLeadMul, now, 0.3);
-    audioState.humGainB.gain.setTargetAtTime(profile.gain * bgm.gainHarmonyMul, now, 0.33);
-    audioState.pulseGain.gain.setTargetAtTime(profile.gain * bgm.gainPulseMul, now, 0.21);
-    audioState.master.gain.setTargetAtTime(profile.gain * bgm.masterMul, now, 0.35);
-    audioState.lastDepth = econ.depth;
-    audioState.lastPhase = bgm.phase;
-    audioState.lastStep = bgm.step;
-  } catch (err) {
-    disableAmbienceAudio('Sound: Error');
-    console.warn('Deep Claw ambience audio disabled after update failure.', err);
-  }
-}
-
-function disableAmbienceAudio(label) {
-  audioState.enabled = false;
-  audioState.failed = true;
-  if (soundBtn) {
-    soundBtn.textContent = label;
-    soundBtn.disabled = true;
-  }
-}
-
-function toggleSound() {
-  if (!audioState.supported || audioState.failed) return;
-  audioState.enabled = !audioState.enabled;
-  soundBtn.textContent = audioState.enabled ? 'Sound: On' : 'Sound: Off';
-  if (audioState.enabled) {
-    ensureAmbienceAudio();
-  } else if (audioState.master && audioState.ctx) {
-    audioState.master.gain.setTargetAtTime(0, audioState.ctx.currentTime, 0.15);
-  }
-}
+soundBtn.addEventListener('click', () => audio.toggle(econ.depth));
 
 // One button, two meanings: drop when idle, let go when carrying.
 function dropOrRelease() {
-  ensureAmbienceAudio();
+  if (ended) return;
+  audio.ensure(econ.depth);
   if (claw.state === 'idle') {
     if (econ.triesLeft <= 0) {
+      if (econ.tokens <= 0) audio.play('dry', econ.depth); // dead machine, ominous (janitor's 'dry' bark fires from plot.update)
       showMessage(econ.tokens > 0 ? 'Machine\'s spent — feed it a token.' : 'Out of tokens.');
       return;
     }
@@ -770,90 +786,108 @@ function dropOrRelease() {
     updateHud();
     claw.state = 'dropping';
     claw.grabChecked = false;
-    messageEl.textContent = '';
+    audio.play('drop', econ.depth);
   } else if (claw.state === 'carrying') {
     claw.state = 'releasing';
     claw.releaseTimer = 50;
     releaseGrip();
+    audio.play('release', econ.depth);
   }
 }
 
 // Feed a token: only when the machine is spent and you have one to give.
 // The insert is an offering — insertToken() deepens the well by one.
 function insertTokenAction() {
-  ensureAmbienceAudio();
+  audio.ensure(econ.depth);
   if (claw.state !== 'idle' || econ.triesLeft > 0 || econ.tokens <= 0) return;
   Object.assign(econ, insertToken(econ));
   updateHud();
+  audio.play('insert', econ.depth);
   showMessage('The machine swallows the token.', 1400);
 }
 
-function showMessage(text, ms = 1500) {
-  messageEl.textContent = text;
-  clearTimeout(showMessage._t);
-  showMessage._t = setTimeout(() => { messageEl.textContent = ''; }, ms);
-}
+// Cabinet readout: the last line persists (no auto-clear). flashMessage temporarily
+// overrides with a "wrong" line, holds so the player notices, then reverts to baseline.
+const screen = (() => {
+  let baseline = 'READY';
+  let revertT = null;
+  function show(text) {
+    baseline = text;
+    if (revertT) { clearTimeout(revertT); revertT = null; }
+    messageEl.classList.remove('flicker');
+    messageEl.textContent = baseline;
+  }
+  function flash(text, holdMs = 5200) {
+    if (revertT) clearTimeout(revertT);
+    messageEl.textContent = text;
+    messageEl.classList.remove('flicker');
+    void messageEl.offsetWidth; // restart the glitch animation
+    messageEl.classList.add('flicker');
+    revertT = setTimeout(() => {
+      messageEl.classList.remove('flicker');
+      messageEl.textContent = baseline;
+      revertT = null;
+    }, holdMs);
+  }
+  messageEl.textContent = baseline;
+  return { show, flash };
+})();
 
-function clamp01(v) {
-  return Math.max(0, Math.min(1, v));
-}
+// Kept for call-site compatibility; the ms arg is now ignored (messages persist).
+function showMessage(text) { screen.show(text); }
+function flashMessage(text, holdMs) { screen.flash(text, holdMs); }
 
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
-}
+// Janitor voice: typewriter reveal with a procedural "voice blip" per character,
+// then a dwell and slide-out. Distinct bar so it reads as a person, not the machine.
+const janitor = (() => {
+  const bar = document.getElementById('janitorBar');
+  const textEl = bar.querySelector('.jtext');
+  const CHAR_MS = 44;
+  const queue = [];
+  let busy = false, typeT = null, hideT = null;
+  function speak(line) {
+    queue.push(line);       // queue so overlapping beats play back-to-back
+    if (!busy) next();
+  }
+  function next() {
+    if (!queue.length) { busy = false; bar.classList.remove('show'); return; }
+    busy = true;
+    const line = queue.shift();
+    bar.classList.add('show');
+    bar.classList.remove('done');
+    textEl.textContent = '';
+    let i = 0;
+    typeT = setInterval(() => {
+      if (i >= line.length) {
+        clearInterval(typeT); typeT = null;
+        bar.classList.add('done');
+        hideT = setTimeout(() => {
+          if (queue.length) { next(); }          // straight into the next line
+          else { bar.classList.remove('show'); busy = false; }
+        }, 2600 + line.length * 45);
+        return;
+      }
+      const ch = line[i++];
+      textEl.textContent += ch;
+      if (ch !== ' ') audio.blip(econ.depth); // per-glyph synth voice
+    }, CHAR_MS);
+  }
+  return { speak };
+})();
 
-function mixHex(a, b, t) {
-  const [ar, ag, ab] = hexToRgb(a);
-  const [br, bg, bb] = hexToRgb(b);
-  const m = (x, y) => Math.round(x + (y - x) * t);
-  return `rgb(${m(ar, br)}, ${m(ag, bg)}, ${m(ab, bb)})`;
-}
-
-// Depth ramps from "barely odd" sooner and reaches full uncanny slightly
-// ahead of the overt mutation threshold, so the cabinet mood foreshadows it.
-function depthToHorror(depth) {
-  const startDepth = 1.5;
-  const fullDepth = Math.max(startDepth + 1, CONFIG.MUTATION_DEPTH_2 - 1.5);
-  const norm = clamp01((depth - startDepth) / (fullDepth - startDepth));
-  return Math.pow(norm, 0.82);
-}
-
-function updateBackdrop(horror, timeSec) {
-  if (!bgFx) return;
-  const top = mixHex('#fff4db', '#8ebec8', horror);
-  const bottom = mixHex('#d8eeff', '#365d69', horror);
-  const eyeAlpha = Math.max(0, (horror - 0.18) * 1.15);
-  const tentAlpha = Math.max(0, (horror - 0.32) * 1.2);
-
-  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 0.85 + horror * 2.6);
-  const jitter = 0.5 + 0.5 * Math.sin(timeSec * 12.7 + Math.sin(timeSec * 1.9) * 2.2);
-  const marqueeFlicker = clamp01(0.9 + horror * 0.05 + (0.015 + horror * 0.06) * (jitter - 0.5));
-  const cabinetGlow = clamp01(0.05 + horror * 0.22 + (0.03 + horror * 0.16) * pulse);
-  const driftX = Math.sin(timeSec * 0.23 + 0.7) * (2 + horror * 9);
-  const driftY = Math.cos(timeSec * 0.19 + 1.4) * (1 + horror * 6);
-
-  const key = `${top}|${bottom}|${eyeAlpha.toFixed(3)}|${tentAlpha.toFixed(3)}|${marqueeFlicker.toFixed(3)}|${cabinetGlow.toFixed(3)}|${driftX.toFixed(2)}|${driftY.toFixed(2)}`;
-  if (key === lastBackdropKey) return;
-  lastBackdropKey = key;
-
-  const rootStyle = document.documentElement.style;
-  rootStyle.setProperty('--bg-top', top);
-  rootStyle.setProperty('--bg-bottom', bottom);
-  rootStyle.setProperty('--horror', horror.toFixed(3));
-  rootStyle.setProperty('--eye-alpha', eyeAlpha.toFixed(3));
-  rootStyle.setProperty('--tentacle-alpha', tentAlpha.toFixed(3));
-  rootStyle.setProperty('--marquee-flicker', marqueeFlicker.toFixed(3));
-  rootStyle.setProperty('--cabinet-glow', cabinetGlow.toFixed(3));
-  rootStyle.setProperty('--tentacle-drift-x', `${driftX.toFixed(2)}px`);
-  rootStyle.setProperty('--tentacle-drift-y', `${driftY.toFixed(2)}px`);
-  rootStyle.setProperty('--tentacle-sway', `${(Math.sin(timeSec * 0.55) * (1.4 + horror * 8)).toFixed(2)}deg`);
-
-  shuffleBackgroundEyes(horror, timeSec);
-}
+const plot = DeepClawPlot.createPlotEngine({
+  targetEl: plotHintEl,
+  config: CONFIG,
+  showMessage,
+  flashMessage,
+  pickHorrorLine: ClawCore.pickHorrorLine,
+  speak: janitor.speak,
+  janitorBarkFor: ClawCore.janitorBarkFor,
+  now: () => performance.now(),
+});
 
 function drawDepthTentacleBloom(b) {
-  const growth = clamp01((econ.depth - CONFIG.MUTATION_DEPTH_MID + 1) / (CONFIG.MUTATION_DEPTH_2 + 5));
+  const growth = atmosphere.clamp01((econ.depth - CONFIG.MUTATION_DEPTH_MID + 1) / (CONFIG.MUTATION_DEPTH_2 + 5));
   if (growth <= 0) return;
 
   const count = 1 + Math.floor(growth * 3);
@@ -885,33 +919,6 @@ function drawDepthTentacleBloom(b) {
   ctx.lineWidth = 1;
 }
 
-function drawDepthArtifacts(horror, amb, timeSec) {
-  if (horror <= 0.08) return;
-
-  const tentacleOpacity = (0.08 + horror * 0.26) * amb;
-
-  // Tentacles creep from the lower edges toward the playfield center.
-  if (horror > 0.3) {
-    const swayL = Math.sin(timeSec * 0.72) * (2 + horror * 7);
-    const swayR = Math.cos(timeSec * 0.61 + 1.2) * (2 + horror * 7);
-    const riseL = Math.cos(timeSec * 0.38 + 0.6) * (1 + horror * 3);
-    const riseR = Math.sin(timeSec * 0.35 + 2.0) * (1 + horror * 3);
-    ctx.strokeStyle = `rgba(34, 91, 94, ${tentacleOpacity})`;
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.moveTo(42 + swayL * 0.35, H - 8 + riseL * 0.4);
-    ctx.quadraticCurveTo(78 + swayL, H - 58 + riseL * 0.8, 120 + swayL * 1.25, H - 82 + riseL * 1.1);
-    ctx.quadraticCurveTo(155 + swayL * 0.95, H - 104 + riseL * 1.25, 180 + swayL * 0.6, H - 132 + riseL * 1.5);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(W - 36 + swayR * 0.35, H - 8 + riseR * 0.4);
-    ctx.quadraticCurveTo(W - 76 + swayR, H - 56 + riseR * 0.9, W - 126 + swayR * 1.2, H - 76 + riseR * 1.1);
-    ctx.quadraticCurveTo(W - 166 + swayR * 0.95, H - 96 + riseR * 1.3, W - 210 + swayR * 0.65, H - 128 + riseR * 1.55);
-    ctx.stroke();
-    ctx.lineWidth = 1;
-  }
-}
-
 // --- Grab / slip / release ---
 function tryGrab() {
   const target = grabTarget(prizes, claw.x, claw.y);
@@ -925,6 +932,7 @@ function tryGrab() {
     length: 2,
   });
   World.add(world, claw.constraint);
+  audio.play('grab', econ.depth);
   showMessage(`Got the ${target.archetype.key} — carry it to the chute.`, 1600);
   return true;
 }
@@ -936,6 +944,7 @@ function checkSlip() {
     World.remove(world, claw.constraint);
     claw.constraint = null;
     claw.grabbedBody = null;
+    audio.play('slip', econ.depth);
     showMessage('It slipped!');
   }
 }
@@ -951,8 +960,8 @@ function releaseGrip() {
 // --- Update ---
 function update() {
   if (claw.state === 'idle') {
-    if (keys['ArrowLeft']) claw.x -= claw.speed;
-    if (keys['ArrowRight']) claw.x += claw.speed;
+    if (!ended && keys['ArrowLeft']) claw.x -= claw.speed;
+    if (!ended && keys['ArrowRight']) claw.x += claw.speed;
     claw.x = Math.max(BIN_LEFT + 40, Math.min(BIN_RIGHT - 40, claw.x));
     claw.openAmount = Math.min(1, claw.openAmount + 0.06);
   }
@@ -969,7 +978,7 @@ function update() {
     claw.openAmount -= 0.045;
     if (!claw.grabChecked && claw.openAmount <= CONFIG.GRAB_AT_OPENAMOUNT) {
       claw.grabChecked = true;
-      if (!tryGrab()) showMessage('Missed — jaws closed on nothing.');
+      if (!tryGrab()) { audio.play('miss', econ.depth); showMessage('Missed — jaws closed on nothing.'); }
     }
     // Real-claw behavior: jaws stop closing when they contact the prize.
     if (claw.grabbedBody) {
@@ -1031,9 +1040,15 @@ function update() {
       Object.assign(econ, applyCatch(econ, p.archetype.key)); // +depth, maybe +token
       updateHud();
       if (econ.tokens > tokensBefore) {
+        audio.play('refund', econ.depth);
         showMessage(`${p.archetype.key} in the chute — a token clatters back.`, 1600);
-      } else if (claw.grabbedBody !== p) {
-        showMessage(`${p.archetype.key} in the chute!`, 1200);
+        plot.event('refund', econ);
+      } else {
+        audio.play('catch', econ.depth);
+        if (claw.grabbedBody !== p) {
+          showMessage(`${p.archetype.key} in the chute!`, 1200);
+        }
+        plot.event('catch', econ);
       }
       World.remove(world, p);
       prizes.splice(i, 1);
@@ -1278,14 +1293,14 @@ function drawArm(sx, sy, angle, mirror) {
 
 function draw() {
   ctx.clearRect(0, 0, W, H);
-  updateAmbienceAudio();
+  audio.update(econ.depth);
 
   // Ambience: background surfaces dim with depth. ~2.5% per level —
   // invisible frame to frame, undeniable in a start-vs-now screenshot.
   const amb = ambienceScale(econ.depth);
   const timeSec = performance.now() * 0.001;
-  const horror = depthToHorror(econ.depth);
-  updateBackdrop(horror, timeSec);
+  const horror = atmosphere.depthToHorror(econ.depth);
+  atmosphere.updateBackdrop(horror, timeSec);
   canvas.style.background = shadeColor('#161d26', amb);
 
   ctx.fillStyle = shadeColor('#12181f', amb);
@@ -1294,7 +1309,7 @@ function draw() {
   ctx.fillStyle = shadeColor('#3a4453', amb);
   ctx.fillRect(20, 34, W - 40, 5);
 
-  drawDepthArtifacts(horror, amb, timeSec);
+  atmosphere.drawDepthArtifacts(ctx, W, H, horror, amb, timeSec);
 
   ctx.fillStyle = shadeColor('#232c37', amb);
   ctx.fillRect(BIN_LEFT, FLOOR_Y, HOLE_LEFT - BIN_LEFT, 20);
@@ -1351,8 +1366,93 @@ function draw() {
 
 function loop() {
   update();
+  if (!ended) {
+    plot.tick(econ, claw.state); // timed horror interjections (idle-gated, depth-gated)
+    checkEnding();
+  }
   draw();
 }
+
+// The machine runs dry (0 tries + 0 tokens) and the claw has settled: the game
+// is over. endingFor() branches on how deep you got — 'safe' if you never
+// crossed the point of no return, 'deep' if you did.
+function checkEnding() {
+  const kind = endingFor(econ, claw.state);
+  if (kind) runEnding(kind);
+}
+
+function runEnding(kind) {
+  ended = true;
+  endingEl.classList.add('show', kind);
+  endingEl.setAttribute('aria-hidden', 'false');
+  if (kind === 'safe') runSafeEnding();
+  else runDeepEnding();
+}
+
+// SAFE — you ran dry before depth 14. Relief, and a warning… and one last
+// wrongness on the way out, so it never feels wholly clean.
+function runSafeEnding() {
+  endingTitleEl.textContent = 'YOU WALK AWAY';
+  endingBodyEl.textContent = 'The tokens are gone. The machine goes quiet. You gather your prizes and leave while you still can.';
+  requestAnimationFrame(() => endingEl.classList.add('reveal'));
+  plot.event('end-safe', econ); // the janitor's relieved goodbye
+  setTimeout(() => {
+    // the faint unease: one last wrong line, in the machine's own glitch font
+    endingOmenEl.textContent = 'the bear you won is watching the door.';
+    endingEl.classList.add('omen');
+  }, 3400);
+  offerButton('Leave', 4800);
+}
+
+// DEEP — you ran dry at/after depth 14. It takes you: the water rises, the
+// view inverts, the jaws come down. A short overlay cutscene, then black.
+function runDeepEnding() {
+  endingTitleEl.textContent = 'THERE IS NO BOTTOM';
+  endingBodyEl.textContent = '';
+  requestAnimationFrame(() => {
+    endingEl.classList.add('reveal', 'rising'); // title shows, black water climbs
+  });
+
+  const lines = [
+    'The claw rises. Empty.',
+    'Then the floor is above you.',
+    'The jaws open over your head.',
+  ];
+  let t = 1600;
+  lines.forEach((line) => {
+    setTimeout(() => { endingTitleEl.textContent = ''; typeEndingLine(line); }, t);
+    t += 2600;
+  });
+  setTimeout(() => plot.event('end-deep', econ), t); // the janitor's last word
+  t += 2400;
+  setTimeout(() => {
+    endingEl.style.background = '#000';
+    endingBodyEl.textContent = '';
+    endingTitleEl.textContent = 'THE DEEP CLAW';
+  }, t);
+  offerButton('again?', t + 1600);
+}
+
+// Char-by-char reveal on the ending body, reusing the janitor voice blip.
+let endTypeT = null;
+function typeEndingLine(line) {
+  endingEl.classList.add('reveal');
+  if (endTypeT) clearInterval(endTypeT);
+  endingBodyEl.textContent = '';
+  let i = 0;
+  endTypeT = setInterval(() => {
+    if (i >= line.length) { clearInterval(endTypeT); endTypeT = null; return; }
+    const ch = line[i++];
+    endingBodyEl.textContent += ch;
+    if (ch !== ' ') audio.blip(econ.depth);
+  }, 46);
+}
+
+function offerButton(label, delayMs) {
+  endingBtn.textContent = label;
+  setTimeout(() => endingEl.classList.add('offer'), delayMs);
+}
+endingBtn.addEventListener('click', () => location.reload());
 
 updateHud();
 loop();
