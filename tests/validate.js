@@ -6,7 +6,7 @@
 
 const Matter = require('matter-js');
 const { Engine, World, Bodies, Constraint } = Matter;
-const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, sfxProfile, SFX_NAMES, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
+const { CONFIG, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, MILD_WRONGNESS, MID_WRONGNESS, OVERT_WRONGNESS, ambienceScale, ambienceProfile, sfxProfile, SFX_NAMES, HORROR_LINES, pickHorrorLine, JANITOR_BARKS, janitorBarkFor, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, endingFor, makeArchetypes, makeStaticWorld } = require('../src/claw-core.js');
 
 const { W, H, BIN_LEFT, FLOOR_Y, HOLE_CENTER, HOLE_LEFT, ARM_LEN } = CONFIG;
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -241,7 +241,7 @@ console.log('\n=== TEST E: token economy (M3.2) ===');
   spendTry(s0); insertToken(s0); applyCatch(s0, 'octopus');
   check('transitions are pure (input untouched)', s0.tokens === 4 && s0.triesLeft === 5 && s0.depth === 2);
 
-  check('a token buys 5 tries', CONFIG.TRIES_PER_TOKEN === 5);
+  check('a token buys 3 tries', CONFIG.TRIES_PER_TOKEN === 3);
   check('octopus refunds a token', tokenRefund('octopus') === 1);
   check('bear/bunny refund nothing', tokenRefund('bear') === 0 && tokenRefund('bunny') === 0);
 
@@ -253,7 +253,7 @@ console.log('\n=== TEST E: token economy (M3.2) ===');
 
   // insertToken: the offering — reload tries, spend a stash token, +1 depth.
   const ins = insertToken({ tokens: 4, triesLeft: 0, depth: 3 });
-  check('insert reloads to 5 tries', ins.triesLeft === 5);
+  check('insert reloads to 3 tries', ins.triesLeft === 3);
   check('insert spends a stash token', ins.tokens === 3);
   check('insert is an offering (+1 depth)', ins.depth === 4);
   const dry = insertToken({ tokens: 0, triesLeft: 0, depth: 9 });
@@ -270,7 +270,7 @@ console.log('\n=== TEST E: token economy (M3.2) ===');
   // The closed loop: spend your last stash token to insert, then an octopus
   // catch refills it — you can ride the machine's dime deeper and deeper.
   let g = { tokens: 1, triesLeft: 0, depth: 0 };
-  g = insertToken(g);            // tokens 0, tries 5, depth 1
+  g = insertToken(g);            // tokens 0, tries 3, depth 1
   g = applyCatch(g, 'octopus');  // tokens 1, depth 3
   check('funding loop: an octopus catch refills the token you just fed it', g.tokens === 1);
   check('funding loop: but the well is 3 deeper for the round-trip', g.depth === 3);
@@ -315,6 +315,91 @@ console.log('\n=== TEST F: gameplay SFX descriptors (M5.2) ===');
 
   // Distinct events are actually distinct sounds.
   check('catch and miss are different sounds', JSON.stringify(sfxProfile('catch', 0).freqs) !== JSON.stringify(sfxProfile('miss', 0).freqs));
+}
+
+// =========================================================
+console.log('\n=== TEST G: cabinet screen horror interjections (narrative layer) ===');
+{
+  // Pools exist, are non-empty, and Stage 3 is a different pool than Stage 2.
+  check('stage2 pool is non-empty', Array.isArray(HORROR_LINES.stage2) && HORROR_LINES.stage2.length > 0);
+  check('stage3 pool is non-empty', Array.isArray(HORROR_LINES.stage3) && HORROR_LINES.stage3.length > 0);
+  const overlap = HORROR_LINES.stage2.filter((l) => HORROR_LINES.stage3.indexOf(l) !== -1);
+  check('stage2 and stage3 lines never overlap', overlap.length === 0, overlap.join(', '));
+
+  // Depth gating: nothing surfaces before Stage 2; the right pool surfaces after.
+  const always0 = () => 0; // deterministic RNG → first element of whichever pool
+  check('no horror line below Stage 2 (depth 0)', pickHorrorLine(0, always0) === null);
+  check('no horror line at depth MUTATION_DEPTH-1', pickHorrorLine(CONFIG.MUTATION_DEPTH - 1, always0) === null);
+  check('Stage 2 line surfaces in [MUTATION_DEPTH, MUTATION_DEPTH_2)',
+    HORROR_LINES.stage2.indexOf(pickHorrorLine(CONFIG.MUTATION_DEPTH, always0)) !== -1);
+  check('Stage 2 line still surfaces just below overt',
+    HORROR_LINES.stage2.indexOf(pickHorrorLine(CONFIG.MUTATION_DEPTH_2 - 1, always0)) !== -1);
+  check('Stage 3 line surfaces at/after MUTATION_DEPTH_2',
+    HORROR_LINES.stage3.indexOf(pickHorrorLine(CONFIG.MUTATION_DEPTH_2, always0)) !== -1);
+
+  // Deterministic under a seeded RNG; selector is pure (data not mutated).
+  check('pickHorrorLine is deterministic under a fixed RNG',
+    pickHorrorLine(CONFIG.MUTATION_DEPTH, always0) === pickHorrorLine(CONFIG.MUTATION_DEPTH, always0));
+  const s2Len = HORROR_LINES.stage2.length;
+  pickHorrorLine(CONFIG.MUTATION_DEPTH, () => 0.99);
+  check('pickHorrorLine does not mutate the source pool', HORROR_LINES.stage2.length === s2Len);
+}
+
+console.log('\n=== TEST H: janitor bark script — beat-keyed plot driver (M6 voice) ===');
+{
+  check('janitor script is non-empty', Array.isArray(JANITOR_BARKS) && JANITOR_BARKS.length > 0);
+  check('every bark has beat/text',
+    JANITOR_BARKS.every((b) => typeof b.beat === 'string' && typeof b.text === 'string'));
+  const beats = JANITOR_BARKS.map((b) => b.beat);
+  check('bark beats are unique (one line per beat)', new Set(beats).size === beats.length);
+
+  // The plot-driving beats the game fires all resolve to a line.
+  const EXPECTED_BEATS = ['firstCatch', 'act2', 'firstPay', 'act3', 'endSafe', 'endDeep'];
+  check('every expected story beat has a bark',
+    EXPECTED_BEATS.every((be) => !!janitorBarkFor(be, [])), EXPECTED_BEATS.join(', '));
+
+  // A beat only speaks once: after it's in the spoken set, it returns null.
+  check('a beat is offered when unspoken', janitorBarkFor('act2', []) !== null);
+  check('the same beat is silent once spoken', janitorBarkFor('act2', ['act2']) === null);
+
+  // Unknown beats don't throw or invent a line.
+  check('an unknown beat yields no bark', janitorBarkFor('nope', []) === null);
+
+  // Purity: selector mutates neither the spoken list nor the script.
+  const spoken = [];
+  const beforeLen = JANITOR_BARKS.length;
+  janitorBarkFor('dry', spoken);
+  check('janitorBarkFor does not mutate the spoken set', spoken.length === 0);
+  check('janitorBarkFor does not mutate the script', JANITOR_BARKS.length === beforeLen);
+
+  // Whole script is reachable by firing each beat once.
+  const said = EXPECTED_BEATS.map((be) => janitorBarkFor(be, [])).filter(Boolean);
+  check('firing every beat once covers the whole script', said.length === JANITOR_BARKS.length);
+}
+
+// =========================================================
+console.log('\n=== TEST I: the ending — dead-stop, branched at depth 14 (M7) ===');
+{
+  const D = CONFIG.MUTATION_DEPTH_2; // 14 — the point of no return
+
+  // No ending while play can still continue.
+  check('no ending with tries left', endingFor({ tokens: 0, triesLeft: 2, depth: 20 }, 'idle') === null);
+  check('no ending with tokens left', endingFor({ tokens: 1, triesLeft: 0, depth: 20 }, 'idle') === null);
+
+  // Dead (0/0) but the claw hasn't settled: a carried octopus could still refund.
+  check('no ending until the claw is idle (carrying)', endingFor({ tokens: 0, triesLeft: 0, depth: 20 }, 'carrying') === null);
+  check('no ending until the claw is idle (rising)', endingFor({ tokens: 0, triesLeft: 0, depth: 20 }, 'rising') === null);
+
+  // Dead + idle: the branch is on depth.
+  check('dead & idle & shallow → safe', endingFor({ tokens: 0, triesLeft: 0, depth: D - 1 }, 'idle') === 'safe');
+  check('dead & idle at depth 0 → safe', endingFor({ tokens: 0, triesLeft: 0, depth: 0 }, 'idle') === 'safe');
+  check('dead & idle at exactly 14 → deep (point of no return)', endingFor({ tokens: 0, triesLeft: 0, depth: D }, 'idle') === 'deep');
+  check('dead & idle well past 14 → deep', endingFor({ tokens: 0, triesLeft: 0, depth: D + 8 }, 'idle') === 'deep');
+
+  // Pure: endingFor reads state, never mutates it.
+  const s = { tokens: 0, triesLeft: 0, depth: D };
+  endingFor(s, 'idle');
+  check('endingFor does not mutate state', s.tokens === 0 && s.triesLeft === 0 && s.depth === D);
 }
 
 // =========================================================

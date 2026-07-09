@@ -244,6 +244,41 @@
       }
     }
 
+    // Tiny per-character "voice" pluck for the janitor's typewriter reveal.
+    // Kept very short and quiet so a stream of them reads as speech, not beeps.
+    // Slightly lowered/detuned deeper in (bounded, no threshold constant) so his
+    // voice wets with everything else without announcing a milestone.
+    function blip(depth) {
+      if (!state.enabled || !state.supported || state.failed) return;
+      if (!state.ctx || !state.sfxBus) return;
+
+      try {
+        if (state.ctx.state === 'suspended') state.ctx.resume();
+        const ctx = state.ctx;
+        const now = ctx.currentTime;
+        const sink = Math.min(0.32, Math.max(0, depth) * 0.02); // gentle, bounded
+
+        const osc = ctx.createOscillator();
+        osc.type = 'square';
+        const base = 300 + Math.random() * 130; // jitter per glyph → speech texture
+        osc.frequency.value = base * (1 - 0.5 * sink);
+        osc.detune.value = 90 * sink;
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.055, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+
+        osc.connect(g);
+        g.connect(state.sfxBus);
+        osc.start(now);
+        osc.stop(now + 0.07);
+      } catch (err) {
+        disable('Sound: Error');
+        console.warn('Deep Claw voice blip disabled after playback failure.', err);
+      }
+    }
+
     function toggle(depth) {
       if (!state.supported || state.failed) return;
       state.enabled = !state.enabled;
@@ -264,6 +299,7 @@
       ensure,
       update,
       play,
+      blip,
       toggle,
       get supported() { return state.supported; },
       get failed() { return state.failed; },

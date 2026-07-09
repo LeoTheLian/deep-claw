@@ -209,6 +209,7 @@
   }
 
   #stageWrap {
+    position: relative;
     border-radius: 16px;
     padding: 12px;
     background: linear-gradient(180deg, #172734 0%, #0d1a24 100%);
@@ -217,6 +218,131 @@
       inset 0 0 0 1px rgba(255, 255, 255, 0.08),
       inset 0 -12px 24px rgba(0, 0, 0, 0.2);
   }
+
+  /* Janitor speech — a person, not the machine. Deliberately unlike the LCD:
+     warm paper-white, upright serif, slides up over the base of the scene. */
+  #janitorBar {
+    position: absolute;
+    z-index: 6; /* above the ending overlay so his last words show over it */
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(16, 13, 10, 0.96) 100%);
+    border: 1px solid rgba(214, 196, 158, 0.5);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    color: #e7dcc4;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: left;
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
+    transition: opacity 260ms ease-out, transform 260ms ease-out;
+  }
+  #janitorBar.show { opacity: 1; transform: translateY(0); }
+  #janitorBar .jspeaker {
+    display: block;
+    font-family: 'Courier New', ui-monospace, monospace;
+    font-size: 9px;
+    letter-spacing: 0.22em;
+    color: #b7a279;
+    margin-bottom: 3px;
+  }
+  #janitorBar .jtext::after {
+    content: '▋';
+    margin-left: 1px;
+    opacity: 0.55;
+    animation: caretBlink 900ms steps(1) infinite;
+  }
+  #janitorBar.done .jtext::after { content: ''; }
+  @keyframes caretBlink { 50% { opacity: 0; } }
+
+  /* --- The ending overlay --- */
+  #ending {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: none;
+    overflow: hidden;
+    border-radius: 22px;
+    background: rgba(6, 12, 18, 0.86);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    transition: opacity 900ms ease-out, background 1200ms ease-out;
+  }
+  #ending.show { display: block; opacity: 1; }
+  /* Black "water" that rises from the floor during the deep ending. */
+  #endingWater {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 0;
+    background: linear-gradient(180deg, rgba(2,10,14,0.72) 0%, #01060a 60%, #000 100%);
+    box-shadow: 0 -8px 30px rgba(0,0,0,0.7), inset 0 14px 30px rgba(80,150,170,0.12);
+    transition: height 3600ms cubic-bezier(0.4, 0, 0.7, 1);
+  }
+  #ending.rising #endingWater { height: 100%; }
+  #endingInner {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+  }
+  #endingTitle {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity 1200ms ease-out;
+  }
+  #endingBody {
+    max-width: 30ch;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 3em;
+    opacity: 0;
+    transition: opacity 1200ms ease-out;
+  }
+  #ending.reveal #endingTitle, #ending.reveal #endingBody { opacity: 1; }
+  /* The last wrongness on the way out — same LCD glitch language as the readout. */
+  #endingOmen {
+    min-height: 1.2em;
+    font-family: 'Courier New', ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: #e6c77f;
+    text-shadow: 0 0 8px rgba(230, 199, 127, 0.5);
+    opacity: 0;
+  }
+  #ending.omen #endingOmen {
+    opacity: 1;
+    animation: screenGlitch 0.5s steps(2, end) 1;
+  }
+  #endingBtn {
+    margin-top: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 900ms ease-out;
+  }
+  #ending.offer #endingBtn { opacity: 0.85; pointer-events: auto; }
+  #ending.offer #endingBtn:hover { opacity: 1; }
+  /* Safe: cool, dim, survivable. */
+  #ending.safe { background: rgba(9, 20, 26, 0.9); }
+  #ending.safe #endingTitle { color: #9fe6cf; text-shadow: 0 0 18px rgba(127,230,200,0.35); }
+  #ending.safe #endingBody { color: #cfe0d8; }
+  /* Deep: it takes you. */
+  #ending.deep #endingTitle { color: #e7d2b0; text-shadow: 0 0 20px rgba(210,150,90,0.4); }
+  #ending.deep #endingBody { color: #d7c3a6; }
 
   #stage {
     display: block;
@@ -245,7 +371,36 @@
   #hud span.count { color: var(--accent); font-weight: 700; }
   #hud span.out { color: var(--warn); }
   #hud span.msg { color: var(--warn); font-weight: bold; }
-  #message { min-height: 16px; margin-top: 3px; }
+  /* Cabinet readout — a fixed LCD panel. The last line always stays lit. */
+  #message {
+    margin-top: 8px;
+    min-height: 18px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: #06121a;
+    border: 1px solid rgba(120, 220, 246, 0.26);
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.62), inset 0 0 3px rgba(110, 220, 246, 0.14);
+    font-family: 'Courier New', ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: #7fe6c8;
+    text-shadow: 0 0 6px rgba(127, 230, 200, 0.42);
+    text-align: center;
+    transition: color 200ms ease-out;
+  }
+  /* A wrong message surfacing: glitch entrance, then it sits in an off-hue until it reverts. */
+  #message.flicker {
+    color: #e6c77f;
+    text-shadow: 0 0 8px rgba(230, 199, 127, 0.5);
+    animation: screenGlitch 0.5s steps(2, end) 1;
+  }
+  @keyframes screenGlitch {
+    0% { opacity: 0.15; transform: translateX(-2px); }
+    25% { opacity: 1; transform: translateX(2px); }
+    45% { opacity: 0.45; transform: translateX(-1px); }
+    70% { opacity: 1; transform: translateX(1px); }
+    100% { opacity: 1; transform: none; }
+  }
   #plotHint {
     min-height: 14px;
     margin-top: 4px;
@@ -342,14 +497,18 @@
     <span class="bg-tentacle t5"></span>
   </div>
 </div>
-<div id="cabinet" aria-label="Depth Charge Deluxe cabinet">
-  <div id="marquee">Depth Charge Deluxe</div>
+<div id="cabinet" aria-label="The Deep Claw cabinet">
+  <div id="marquee">The Deep Claw</div>
   <div id="stageWrap">
     <canvas id="stage" width="480" height="400"></canvas>
+    <div id="janitorBar" aria-live="polite">
+      <span class="jspeaker">JANITOR</span>
+      <span class="jtext"></span>
+    </div>
   </div>
   <div id="hud">
     Caught: <span class="count" id="count">0</span> &nbsp;|&nbsp;
-    Tries: <span class="count" id="tries">5</span> &nbsp;|&nbsp;
+    Tries: <span class="count" id="tries">3</span> &nbsp;|&nbsp;
     Tokens: <span class="count" id="tokens">4</span><span id="tokenGlyph" aria-hidden="true"> 🪙</span>
     <div id="message" class="msg"></div>
     <div id="plotHint" aria-live="polite"></div>
@@ -365,6 +524,17 @@
     <div class="legend-item"><span class="swatch" style="background:#b5854f"></span> Bear — cube, best grip</div>
     <div class="legend-item"><span class="swatch" style="background:#e8e0d8"></span> Bunny — tall, tippy</div>
     <div class="legend-item"><span class="swatch" style="background:#9b5de5"></span> Octopus — round, heavy, slippery</div>
+  </div>
+
+  <!-- The ending. Covers the whole cabinet when the machine runs dry. -->
+  <div id="ending" aria-hidden="true">
+    <div id="endingWater"></div>
+    <div id="endingInner">
+      <div id="endingTitle"></div>
+      <div id="endingBody"></div>
+      <div id="endingOmen"></div>
+      <button id="endingBtn"></button>
+    </div>
   </div>
 </div>
 
@@ -383,7 +553,7 @@
 // ---------------------------------------------------------
 
 const { Engine, World, Bodies, Body, Constraint } = Matter;
-const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, ambienceProfile, sfxProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, makeArchetypes, makeStaticWorld } = ClawCore;
+const { CONFIG, armPose, jawGap, grabTarget, slipChancePerFrame, depthGain, rollWrongness, ambienceScale, ambienceProfile, sfxProfile, shadeColor, tokenRefund, spendTry, insertToken, applyCatch, endingFor, makeArchetypes, makeStaticWorld } = ClawCore;
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
@@ -395,6 +565,11 @@ const messageEl = document.getElementById('message');
 const plotHintEl = document.getElementById('plotHint');
 const soundBtn = document.getElementById('sound');
 const bgEyes = document.getElementById('bgEyes');
+const endingEl = document.getElementById('ending');
+const endingTitleEl = document.getElementById('endingTitle');
+const endingBodyEl = document.getElementById('endingBody');
+const endingOmenEl = document.getElementById('endingOmen');
+const endingBtn = document.getElementById('endingBtn');
 
 const { W, H, BIN_LEFT, BIN_RIGHT, FLOOR_Y, HOLE_LEFT, HOLE_RIGHT, HOLE_CENTER, ARM_LEN } = CONFIG;
 
@@ -485,6 +660,8 @@ const econ = {
   triesLeft: CONFIG.TRIES_PER_TOKEN,
   depth: 0,
 };
+
+let ended = false; // set once the machine runs dry and the ending fires
 
 // --- Prizes ---
 const ARCHETYPES = makeArchetypes(Bodies);
@@ -597,10 +774,11 @@ soundBtn.addEventListener('click', () => audio.toggle(econ.depth));
 
 // One button, two meanings: drop when idle, let go when carrying.
 function dropOrRelease() {
+  if (ended) return;
   audio.ensure(econ.depth);
   if (claw.state === 'idle') {
     if (econ.triesLeft <= 0) {
-      if (econ.tokens <= 0) audio.play('dry', econ.depth); // dead machine, ominous
+      if (econ.tokens <= 0) audio.play('dry', econ.depth); // dead machine, ominous (janitor's 'dry' bark fires from plot.update)
       showMessage(econ.tokens > 0 ? 'Machine\'s spent — feed it a token.' : 'Out of tokens.');
       return;
     }
@@ -608,7 +786,6 @@ function dropOrRelease() {
     updateHud();
     claw.state = 'dropping';
     claw.grabChecked = false;
-    messageEl.textContent = '';
     audio.play('drop', econ.depth);
   } else if (claw.state === 'carrying') {
     claw.state = 'releasing';
@@ -629,16 +806,84 @@ function insertTokenAction() {
   showMessage('The machine swallows the token.', 1400);
 }
 
-function showMessage(text, ms = 1500) {
-  messageEl.textContent = text;
-  clearTimeout(showMessage._t);
-  showMessage._t = setTimeout(() => { messageEl.textContent = ''; }, ms);
-}
+// Cabinet readout: the last line persists (no auto-clear). flashMessage temporarily
+// overrides with a "wrong" line, holds so the player notices, then reverts to baseline.
+const screen = (() => {
+  let baseline = 'READY';
+  let revertT = null;
+  function show(text) {
+    baseline = text;
+    if (revertT) { clearTimeout(revertT); revertT = null; }
+    messageEl.classList.remove('flicker');
+    messageEl.textContent = baseline;
+  }
+  function flash(text, holdMs = 5200) {
+    if (revertT) clearTimeout(revertT);
+    messageEl.textContent = text;
+    messageEl.classList.remove('flicker');
+    void messageEl.offsetWidth; // restart the glitch animation
+    messageEl.classList.add('flicker');
+    revertT = setTimeout(() => {
+      messageEl.classList.remove('flicker');
+      messageEl.textContent = baseline;
+      revertT = null;
+    }, holdMs);
+  }
+  messageEl.textContent = baseline;
+  return { show, flash };
+})();
+
+// Kept for call-site compatibility; the ms arg is now ignored (messages persist).
+function showMessage(text) { screen.show(text); }
+function flashMessage(text, holdMs) { screen.flash(text, holdMs); }
+
+// Janitor voice: typewriter reveal with a procedural "voice blip" per character,
+// then a dwell and slide-out. Distinct bar so it reads as a person, not the machine.
+const janitor = (() => {
+  const bar = document.getElementById('janitorBar');
+  const textEl = bar.querySelector('.jtext');
+  const CHAR_MS = 44;
+  const queue = [];
+  let busy = false, typeT = null, hideT = null;
+  function speak(line) {
+    queue.push(line);       // queue so overlapping beats play back-to-back
+    if (!busy) next();
+  }
+  function next() {
+    if (!queue.length) { busy = false; bar.classList.remove('show'); return; }
+    busy = true;
+    const line = queue.shift();
+    bar.classList.add('show');
+    bar.classList.remove('done');
+    textEl.textContent = '';
+    let i = 0;
+    typeT = setInterval(() => {
+      if (i >= line.length) {
+        clearInterval(typeT); typeT = null;
+        bar.classList.add('done');
+        hideT = setTimeout(() => {
+          if (queue.length) { next(); }          // straight into the next line
+          else { bar.classList.remove('show'); busy = false; }
+        }, 2600 + line.length * 45);
+        return;
+      }
+      const ch = line[i++];
+      textEl.textContent += ch;
+      if (ch !== ' ') audio.blip(econ.depth); // per-glyph synth voice
+    }, CHAR_MS);
+  }
+  return { speak };
+})();
 
 const plot = DeepClawPlot.createPlotEngine({
   targetEl: plotHintEl,
   config: CONFIG,
   showMessage,
+  flashMessage,
+  pickHorrorLine: ClawCore.pickHorrorLine,
+  speak: janitor.speak,
+  janitorBarkFor: ClawCore.janitorBarkFor,
+  now: () => performance.now(),
 });
 
 function drawDepthTentacleBloom(b) {
@@ -715,8 +960,8 @@ function releaseGrip() {
 // --- Update ---
 function update() {
   if (claw.state === 'idle') {
-    if (keys['ArrowLeft']) claw.x -= claw.speed;
-    if (keys['ArrowRight']) claw.x += claw.speed;
+    if (!ended && keys['ArrowLeft']) claw.x -= claw.speed;
+    if (!ended && keys['ArrowRight']) claw.x += claw.speed;
     claw.x = Math.max(BIN_LEFT + 40, Math.min(BIN_RIGHT - 40, claw.x));
     claw.openAmount = Math.min(1, claw.openAmount + 0.06);
   }
@@ -797,11 +1042,13 @@ function update() {
       if (econ.tokens > tokensBefore) {
         audio.play('refund', econ.depth);
         showMessage(`${p.archetype.key} in the chute — a token clatters back.`, 1600);
+        plot.event('refund', econ);
       } else {
         audio.play('catch', econ.depth);
         if (claw.grabbedBody !== p) {
           showMessage(`${p.archetype.key} in the chute!`, 1200);
         }
+        plot.event('catch', econ);
       }
       World.remove(world, p);
       prizes.splice(i, 1);
@@ -1119,8 +1366,93 @@ function draw() {
 
 function loop() {
   update();
+  if (!ended) {
+    plot.tick(econ, claw.state); // timed horror interjections (idle-gated, depth-gated)
+    checkEnding();
+  }
   draw();
 }
+
+// The machine runs dry (0 tries + 0 tokens) and the claw has settled: the game
+// is over. endingFor() branches on how deep you got — 'safe' if you never
+// crossed the point of no return, 'deep' if you did.
+function checkEnding() {
+  const kind = endingFor(econ, claw.state);
+  if (kind) runEnding(kind);
+}
+
+function runEnding(kind) {
+  ended = true;
+  endingEl.classList.add('show', kind);
+  endingEl.setAttribute('aria-hidden', 'false');
+  if (kind === 'safe') runSafeEnding();
+  else runDeepEnding();
+}
+
+// SAFE — you ran dry before depth 14. Relief, and a warning… and one last
+// wrongness on the way out, so it never feels wholly clean.
+function runSafeEnding() {
+  endingTitleEl.textContent = 'YOU WALK AWAY';
+  endingBodyEl.textContent = 'The tokens are gone. The machine goes quiet. You gather your prizes and leave while you still can.';
+  requestAnimationFrame(() => endingEl.classList.add('reveal'));
+  plot.event('end-safe', econ); // the janitor's relieved goodbye
+  setTimeout(() => {
+    // the faint unease: one last wrong line, in the machine's own glitch font
+    endingOmenEl.textContent = 'the bear you won is watching the door.';
+    endingEl.classList.add('omen');
+  }, 3400);
+  offerButton('Leave', 4800);
+}
+
+// DEEP — you ran dry at/after depth 14. It takes you: the water rises, the
+// view inverts, the jaws come down. A short overlay cutscene, then black.
+function runDeepEnding() {
+  endingTitleEl.textContent = 'THERE IS NO BOTTOM';
+  endingBodyEl.textContent = '';
+  requestAnimationFrame(() => {
+    endingEl.classList.add('reveal', 'rising'); // title shows, black water climbs
+  });
+
+  const lines = [
+    'The claw rises. Empty.',
+    'Then the floor is above you.',
+    'The jaws open over your head.',
+  ];
+  let t = 1600;
+  lines.forEach((line) => {
+    setTimeout(() => { endingTitleEl.textContent = ''; typeEndingLine(line); }, t);
+    t += 2600;
+  });
+  setTimeout(() => plot.event('end-deep', econ), t); // the janitor's last word
+  t += 2400;
+  setTimeout(() => {
+    endingEl.style.background = '#000';
+    endingBodyEl.textContent = '';
+    endingTitleEl.textContent = 'THE DEEP CLAW';
+  }, t);
+  offerButton('again?', t + 1600);
+}
+
+// Char-by-char reveal on the ending body, reusing the janitor voice blip.
+let endTypeT = null;
+function typeEndingLine(line) {
+  endingEl.classList.add('reveal');
+  if (endTypeT) clearInterval(endTypeT);
+  endingBodyEl.textContent = '';
+  let i = 0;
+  endTypeT = setInterval(() => {
+    if (i >= line.length) { clearInterval(endTypeT); endTypeT = null; return; }
+    const ch = line[i++];
+    endingBodyEl.textContent += ch;
+    if (ch !== ' ') audio.blip(econ.depth);
+  }, 46);
+}
+
+function offerButton(label, delayMs) {
+  endingBtn.textContent = label;
+  setTimeout(() => endingEl.classList.add('offer'), delayMs);
+}
+endingBtn.addEventListener('click', () => location.reload());
 
 updateHud();
 loop();

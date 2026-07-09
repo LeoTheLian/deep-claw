@@ -2,7 +2,25 @@
 *(working title — bikeshed later, not now)*
 
 Last updated: 2026-07-08
-Status: **M5 in progress — modular audio/atmosphere/plot split shipped, and the audio layer now speaks in discrete events (SFX), not just a continuous bed.**
+Status: **M7 shipped — the game now ends. Running dry branches on how deep you got: walk away (safe) if you never crossed depth 14, or the claw takes you (deep) if you did. Story bible lives in `LORE.md`.**
+
+### Implementation note (M7 — the ending: dead-stop, branched at depth 14)
+The loop had no terminus: depth was uncapped and running dry (0 tries + 0 tokens) just printed "Out of tokens." That dead-stop is now the **ending**, branched on how far you fell — giving the descent a destination and making the octopus/greed loop finally *cost* something.
+- **The arc.** Budget is bounded: **5 tokens total** (one pre-loaded freebie + `START_TOKENS: 4` stash), now **`TRIES_PER_TOKEN: 3`** (was 5). The only way past your budget is the octopus refund — and the octopus is ×2 depth. So restraint runs you dry shallow (**safe**); chasing the paying prize funds you past **depth 14 = `MUTATION_DEPTH_2`**, the point of no return (**deep**). Depth never decreases, so once you cross 14 the eventual dead-stop is always the deep ending.
+- **Pure trigger.** `endingFor(state, clawState)` in `claw-core.js` returns `null` unless dead **and** idle (a claw mid-carry could still drop an octopus and refund), else `'safe'` below 14 / `'deep'` at ≥14. Locked by TEST I. `index.html` calls it each frame (`checkEnding`) and, once, runs the sequence; input is frozen via an `ended` flag.
+- **Two endings** (`#ending` overlay, `runSafeEnding`/`runDeepEnding`). *Safe* — a calm "YOU WALK AWAY" card, the janitor's relieved `endSafe` line, then one last **wrong** line in the machine's glitch font (it followed you a little). *Deep* — "the claw takes you": the readout floods, black "water" rises over the stage, narration types out (*"The claw rises. Empty." → "Then the floor is above you." → "The jaws open over your head."*, reusing the janitor typewriter + `audio.blip`), the janitor's last `endDeep` line, then cut to black. Both offer a reload to play again.
+- **Slip eased a notch** (catching is a touch more forgiving now that tries are scarcer): base `slipRate`s bear `.0002→.00014`, bunny `.0009→.00065`, octopus `.0015→.0011`. TEST C bands still hold (per-carry ≈ bear 5.5% / bunny 22% / octopus 55%).
+- **Janitor.** His `dry` beat was replaced by `endSafe`/`endDeep`, fired from the ending (not `plot.update`); his subtitle bar is raised above the ending overlay so his last words show over it.
+
+### Implementation note (M6.1 — narrative delivery layer: screen readout + janitor voice)
+
+### Implementation note (M6.1 — narrative delivery layer: screen readout + janitor voice)
+The lore existed only in `LORE.md`; nothing surfaced it in play. Added three things, all mechanics-first and asset-free, and **renamed the machine** in-fiction from the placeholder "Depth Charge Deluxe" to **"The Deep Claw"** (marquee + aria-label + docs).
+- **Persistent cabinet readout.** The `#message` line was transient (printed, then wiped to blank after ~1.5s). It's now a fixed LCD-style panel with a small display controller (`screen.show`/`screen.flash`): the **last line always stays lit** (baseline persists; no auto-clear). `showMessage` keeps its call sites but the `ms` arg is now ignored.
+- **Stage 2 / Stage 3 horror interjections.** New pure data in `claw-core.js` (`HORROR_LINES` + `pickHorrorLine(depth, rand)`): once depth ≥ `MUTATION_DEPTH` a Stage-2 pool applies, and ≥ `MUTATION_DEPTH_2` a darker Stage-3 pool. `plot-engine.js` gained a per-frame `tick()` scheduler that, **only while idle and deep enough**, flashes a line on the readout (glitch entrance, holds ≥5s so it's noticed, then reverts to baseline) at a randomized 13–27s cadence. Decoupled from threshold crossings on purpose — it never fires *because* depth changed, so hidden depth stays deniable (M2/M3 rule).
+- **Janitor NPC with procedural text-voice — the plot driver.** New `#janitorBar` — a distinct serif subtitle bar (clearly a person, not the machine) that slides in over the stage and types out char-by-char, with a tiny per-glyph synth "voice" pluck (`audio.blip(depth)`, routed through the existing `sfxBus`, bounded depth-detune, honors the Sound toggle). He is deliberately **rare**: the script is **beat-keyed** (`JANITOR_BARKS` + `janitorBarkFor(beat, spoken)` in `claw-core.js`), one line per named turning point — `firstCatch`, `act2`, `firstPay` (the machine's first refund), `act3`, `dry` — fired once each, in play order, from `plot-engine.js` (act crossings + the dry decision moment drive from `update()`; first-catch/first-pay from `event()`). No time cooldown and no routine chatter; a `speak` queue plays coincident beats back-to-back. He carries the plot instead of narrating every catch.
+- **Known gap (feeds M7):** the game still has **no ending** — depth is uncapped and the loop only terminates on the economic dead-stop (0 tries / 0 tokens). The janitor's `dry` line is currently his last word; the feed/smash/walk-away endings (`LORE.md` §5) hook here next.
+- **Tests:** TEST G locks the horror pools/selector (depth gating, no pool overlap, determinism, purity); TEST H locks the beat-keyed janitor script (every expected beat resolves, once-only per beat, unknown beats are silent, purity). All prior tests (A–F) stay green — additive, no constants moved.
 
 ### Implementation note (M5.2 — procedural gameplay SFX)
 The audio layer had only a *continuous* voice — the depth-phased drone/BGM bed. Every discrete moment (drop, grab, miss, slip, catch, refund, insert, running dry) was silent. Added short procedural one-shots for all of them, still with **no audio assets**.
@@ -122,14 +140,16 @@ This is **Milestone 0**. Everything else in the original pitch (corruption meter
    - **M4.1 — Second mutation stage + ambient sound bed** ✅ *current*: added the depth-9 archetype-specific mutation tier and a procedural cabinet hum driven by hidden depth.
 6. **M5 — UI beautification / cabinet presentation pass**: rework the whole visual presentation, cabinet framing, typography, and HUD polish before plot-heavy content starts competing for attention.
    - **M5.1 — modular audio/atmosphere/plot split** ✅: extracted `audio-engine.js`, `atmosphere-engine.js`, `plot-engine.js` so future features land without bloating `index.html`.
-   - **M5.2 — procedural gameplay SFX** ✅ *current*: discrete one-shot sounds for every event (drop/grab/miss/slip/catch/refund/insert/dry), degrading with hidden depth. No assets; no depth sting.
+   - **M5.2 — procedural gameplay SFX** ✅: discrete one-shot sounds for every event (drop/grab/miss/slip/catch/refund/insert/dry), degrading with hidden depth. No assets; no depth sting.
 7. **M6 — NPC / cult presence**: janitor figure, dialogue barks.
-8. **M7 — Branching ending**: feed it / smash it / walk away.
+   - **M6.1 — narrative delivery layer** ✅: machine renamed **The Deep Claw**; persistent cabinet readout; Stage 2/3 random Lovecraftian interjections (idle-gated, ≥5s hold, then revert); janitor subtitle bar with procedural per-glyph text-voice; beat-keyed plot-driver bark script. Story bible in `LORE.md`.
+   - *Next for M6:* janitor visual presence (figure/sprite).
+8. **M7 — The ending** ✅ *current*: running dry is the terminus, branched at **depth 14**. Under 14 → **walk away** (safe, with a faint final unease); at/after 14 → **the claw takes you** (deep). Pure `endingFor` locked by TEST I. *(Supersedes the earlier feed/smash/walk three-way sketch with a stronger single deep ending; see `LORE.md` §5.)*
 
 Rule of thumb: don't start the next milestone until the current one is actually fun in isolation.
 
 ## 5. Plot summary (reference — from initial brainstorm)
-New hire works the night shift on a cursed claw machine ("Depth Charge Deluxe") at a rundown boardwalk arcade. The machine is a conduit to something dumped in the water beneath the pier by an old cult. Playing it further "attunes" it. Other employees are cult members using winners' toys as offerings. Ending choices: feed it, destroy it, or walk away.
+New hire works the night shift on a cursed claw machine ("The Deep Claw") at a rundown boardwalk arcade. The machine is a conduit to something dumped in the water beneath the pier by an old cult. Playing it further "attunes" it. Other employees are cult members using winners' toys as offerings. *Implemented ending (M7):* the original feed/destroy/walk three-way was replaced by a depth-branched terminus — run dry before depth 14 and you walk away (safe); cross 14 and the eventual dead-stop is the claw taking you (deep).
 
 ## 6. Open questions / decisions for later
 - **Token economy (under design, not implemented).** One token = 5 tries; out of tokens → insert another. Candidate links to the depth meter, roughly in order of preference:
